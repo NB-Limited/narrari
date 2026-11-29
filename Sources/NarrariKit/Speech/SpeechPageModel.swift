@@ -10,15 +10,17 @@ public final class SpeechPageModel {
     public let catalogue: [CatalogueModel]
     public private(set) var pendingDeletion: String?
     public private(set) var changeError: String?
+    public private(set) var saveError: String?
     public private(set) var isEditingService = false
     public var side = ModelSide.thisMac
 
-    // While the service editor is open, its fields show what the user typed, whatever else changes the settings.
+    // While the service editor is open, its fields show what the user typed, whatever else changes the settings. Otherwise
+    // the address is the allowed one, since one written from outside is not used before the user's OK. Only Done keeps it.
     public var remoteAddress: String {
-        get { service?.address ?? settings[SpeechSettings.remoteAddress] }
+        get { service?.address ?? approvals.value(SpeechSettings.remoteAddress, on: settings) }
         set {
             service?.address = newValue
-            if ServiceAddress.isStorable(newValue) { settings[SpeechSettings.remoteAddress] = newValue }
+            key.refresh(for: newValue)
         }
     }
     public var remoteModel: String {
@@ -48,11 +50,9 @@ public final class SpeechPageModel {
     }
 
     @ObservationIgnored private let settings: SettingsMirror
+    @ObservationIgnored private let approvals: Approvals
     @ObservationIgnored private let isTranscribing: @MainActor () -> Bool
-    private var usesRemote: Bool {
-        get { settings[SpeechSettings.usesRemote] }
-        set { settings[SpeechSettings.usesRemote] = newValue }
-    }
+    private var usesRemote: Bool { approvals.value(SpeechSettings.usesRemote, on: settings) }
     private var savedService: ServiceFields?
     private var service: ServiceFields?
     private var triedDone = false
@@ -79,6 +79,7 @@ public final class SpeechPageModel {
         self.settings = settings
         self.catalogue = catalogue
         self.isTranscribing = isTranscribing
+        approvals = Approvals(keychain: keychain)
         key = StoredKey(account: SpeechSettings.remoteKeyAccount, keychain: keychain)
     }
 
@@ -164,7 +165,9 @@ public final class SpeechPageModel {
 
     // Modes choose the service, so it is no choice in this list: set up is as far as this page goes.
     public var serviceRow: OutsideServiceRow {
-        let status: OutsideServiceRow.Status = if !usesRemote {
+        let status: OutsideServiceRow.Status = if let saveError {
+            .problem(saveError)
+        } else if !usesRemote {
             .notSetUp
         } else if let problem = addressError ?? modelError ?? languageError {
             .problem(problem)
@@ -179,14 +182,18 @@ public final class SpeechPageModel {
         service = savedService
         triedDone = false
         isEditingService = true
-        key.refresh()
+        key.refresh(for: remoteAddress)
     }
 
-    // Done keeps the fields only once the service can be used.
+    // Done keeps the fields only once the service can be used. Chosen here by the user, so both are allowed as they are
+    // written, even when they match the ones allowed, and no question follows.
     public func finishServiceSetup() {
         triedDone = true
-        guard addressError == nil, modelError == nil, languageError == nil else { return }
-        usesRemote = true
+        guard addressError == nil, modelError == nil, languageError == nil, let typed = service?.address else { return }
+        let isSaved = approvals.allow(typed, for: SpeechSettings.remoteAddress, on: settings)
+            && approvals.allow(true, for: SpeechSettings.usesRemote, on: settings)
+        saveError = isSaved ? nil : Approvals.saveFailure
+        guard isSaved else { return }
         closeServiceSetup(keeping: service)
     }
 
@@ -194,10 +201,10 @@ public final class SpeechPageModel {
         closeServiceSetup(keeping: savedService)
     }
 
+    // The fields saved as they are typed go back; the address only Done writes, so Cancel leaves it as it is.
     private func closeServiceSetup(keeping fields: ServiceFields?) {
         service = nil
         if let fields {
-            remoteAddress = fields.address
             remoteModel = fields.model
             remoteLanguage = fields.language
         }
@@ -241,7 +248,7 @@ public final class SpeechPageModel {
         side = sideInUse ?? .thisMac
         microphones.start()
         models.refreshSize()
-        key.refresh()
+        key.refresh(for: remoteAddress)
     }
 
     public func disappear() {

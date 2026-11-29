@@ -6,9 +6,13 @@ import Testing
 struct ModesPageModelTests {
     private let folder = TemporaryFolder()
     private let settings = ThrowawaySettings()
+    private let keychain = FakeKeychain()
 
     private func page() -> ModesPageModel {
-        let page = ModesPageModel(store: ModeStore(root: folder.url), prompts: PromptStore(root: folder.url), settings: settings.mirror, apps: AppDirectory())
+        let page = ModesPageModel(
+            store: ModeStore(root: folder.url), prompts: PromptStore(root: folder.url), settings: settings.mirror, apps: AppDirectory(),
+            keychain: keychain, allowsOutside: true
+        )
         page.appear()
         return page
     }
@@ -64,5 +68,26 @@ struct ModesPageModelTests {
             .filter { $0.lastPathComponent.hasPrefix("modes.unreadable-") }
         #expect(try kept.map { try Data(contentsOf: $0) } == [unreadable])
         #expect(try ModeStore(root: folder.url).load().modes.map(\.name) == ["Dictation", "Chat"])
+    }
+
+    // An agent sets the mode to the outside service; renaming it on the page before the user's OK must not allow it.
+    @Test func a_mode_set_to_the_outside_service_elsewhere_shows_and_saves_the_speech_in_use() throws {
+        settings.store.set("https://speech.example.com/v1", for: SpeechSettings.remoteAddress)
+        settings.store.set("large-v3", for: SpeechSettings.remoteModel)
+        Approvals(keychain: keychain).approve("https://speech.example.com/v1", for: SpeechSettings.remoteAddress.key)
+        Approvals(keychain: keychain).approve("true", for: SpeechSettings.usesRemote.key)
+        try ModeStore(root: folder.url).edit { try $0.update(Mode(id: Mode.dictation.id, name: "Dictation", speech: .outside)) }
+        let page = page()
+        let mode = try #require(page.book.mode(id: Mode.dictation.id))
+        #expect(page.summary(of: mode) == "Tidy, outside service waiting for your OK, speech on this Mac")
+
+        page.startEditing(Mode.dictation.id)
+        #expect(page.draft?.speech == .local)
+        page.draft?.name = "Writing"
+        page.commit()
+
+        let dictionary = DictionaryStore(root: folder.url)
+        #expect(RemoteTranscriber(for: Mode.dictation.id, settings: settings.store, keychain: keychain, dictionary: dictionary) == nil)
+        #expect(try ModeStore(root: folder.url).load().mode(id: Mode.dictation.id)?.speech == .local)
     }
 }

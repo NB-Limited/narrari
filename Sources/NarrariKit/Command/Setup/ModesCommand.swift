@@ -48,16 +48,23 @@ public enum ModesCommand: Sendable, Equatable {
     }
 
     @MainActor
-    func run(in context: Command.Context) -> Command.Reply {
-        let page = ModesPageModel(store: context.modes, prompts: context.prompts, settings: SettingsMirror(context.settings), apps: context.apps)
+    func run(in context: Command.Context) async -> Command.Reply {
+        let page = ModesPageModel(
+            store: context.modes, prompts: context.prompts, settings: SettingsMirror(context.settings), apps: context.apps, keychain: context.keychain,
+            allowsOutside: false
+        )
         page.appear()
         if case .list(let asJSON) = self { return .ok(asJSON ? SetupInput.json(page.book) : Self.rows(page)) }
         guard !page.file.isUnreadable else {
             return .failed("\(page.file.name) can't be read, so nothing was changed. Fix it, or start it fresh in Settings, Modes.\n")
         }
         let reply = change(page, in: context)
-        if reply.status == 0 { context.announce(ModeStore.changeKey) }
-        return reply
+        guard reply.status == 0 else { return reply }
+        context.announce(ModeStore.changeKey)
+        switch self {
+        case .add, .edit: return .ok(reply.output + (await SettingsCommand.asks(ModeStore.changeKey, in: context)))
+        default: return reply
+        }
     }
 
     @MainActor

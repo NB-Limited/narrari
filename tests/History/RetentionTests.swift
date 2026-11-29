@@ -4,7 +4,7 @@ import Testing
 
 struct RetentionTests {
     private let folder = TemporaryFolder()
-    private let settings = ThrowawaySettings()
+    private let approvals = Approvals(keychain: FakeKeychain())
     private let store: HistoryStore
     private let meetings: MeetingStore
     private let now = try! Date("2026-11-19T12:00:00Z", strategy: .iso8601)
@@ -42,14 +42,14 @@ struct RetentionTests {
 
     @MainActor
     @Test func dictation_and_meeting_audio_ageing_past_the_limit_while_narrari_runs_go_at_the_next_daily_run() async throws {
-        settings.store.set(1, for: HistorySettings.retentionDays)
-        settings.store.set(1, for: MeetingsSettings.audioRetentionDays)
+        approvals.approve("1", for: HistorySettings.retentionDays.key)
+        approvals.approve("1", for: MeetingsSettings.audioRetentionDays.key)
         let yesterday = try await dictation(at: "2026-11-18T12:00:00Z")
         let meetingAudio = try await meetingAudio(at: "2026-11-18T13:00:00Z", state: .ready)
         let clock = TestClock()
         let day = Duration.seconds(24 * 60 * 60)
         let schedule = RetentionSchedule(
-            store: store, meetings: meetings, settings: settings.store, clock: clock, now: { [now] in now.addingTimeInterval(clock.seconds) }
+            store: store, meetings: meetings, approvals: approvals, clock: clock, now: { [now] in now.addingTimeInterval(clock.seconds) }
         )
 
         // The daily loop sleeps again only after a run, so its next sleeper marks that run done.
@@ -68,8 +68,9 @@ struct RetentionTests {
         let eightDays = try await dictation(at: "2026-11-11T23:59:59Z")
         let sevenDays = try await dictation(at: "2026-11-12T00:00:01Z")
         let sixDays = try await dictation(at: "2026-11-13T12:00:00Z")
+        approvals.approve("7", for: HistorySettings.retentionDays.key)
 
-        try await Retention.run(on: store, settings: settings.store, now: now)
+        try await Retention.run(on: store, approvals: approvals, now: now)
 
         #expect(try await remaining() == [sevenDays.id, sixDays.id])
         #expect(!hasAudio(eightDays))
@@ -84,8 +85,9 @@ struct RetentionTests {
         )
         try await store.append(recording)
         try Data("caff".utf8).write(to: store.audioURL(for: recordingID))
+        approvals.approve("7", for: HistorySettings.retentionDays.key)
 
-        try await Retention.run(on: store, settings: settings.store, now: now, keeping: [recordingID])
+        try await Retention.run(on: store, approvals: approvals, now: now, keeping: [recordingID])
 
         #expect(try await remaining() == [recordingID])
         #expect(hasAudio(recording))
@@ -93,21 +95,21 @@ struct RetentionTests {
     }
 
     @Test func zero_days_keeps_history_forever() async throws {
-        settings.store.set(0, for: HistorySettings.retentionDays)
+        approvals.approve("0", for: HistorySettings.retentionDays.key)
         let lastYear = try await dictation(at: "2025-10-01T08:00:00Z")
 
-        try await Retention.run(on: store, settings: settings.store, now: now)
+        try await Retention.run(on: store, approvals: approvals, now: now)
 
         #expect(try await remaining() == [lastYear.id])
         #expect(hasAudio(lastYear))
     }
 
     @Test func shorter_retention_removes_more_days() async throws {
-        settings.store.set(1, for: HistorySettings.retentionDays)
+        approvals.approve("1", for: HistorySettings.retentionDays.key)
         let twoDays = try await dictation(at: "2026-11-17T18:00:00Z")
         let yesterday = try await dictation(at: "2026-11-18T07:00:00Z")
 
-        try await Retention.run(on: store, settings: settings.store, now: now)
+        try await Retention.run(on: store, approvals: approvals, now: now)
 
         #expect(try await remaining() == [yesterday.id])
         #expect(!hasAudio(twoDays))

@@ -18,8 +18,9 @@ public final class HistoryPageModel {
 
     private static let retentionChoices = [1, 3, 7, 14, 30, 90, 0]
 
-    public var retentionDays: Int { settings[HistorySettings.retentionDays] }
-    public var meetingAudioDays: Int { settings[MeetingsSettings.audioRetentionDays] }
+    // The allowed times, since one written from outside is not used before the user's OK.
+    public var retentionDays: Int { approvals.value(HistorySettings.retentionDays, on: settings) }
+    public var meetingAudioDays: Int { approvals.value(MeetingsSettings.audioRetentionDays, on: settings) }
     public private(set) var usage: HistoryStore.Usage?
     public private(set) var meetingUsage: MeetingStore.Usage?
     public private(set) var pendingRetention: PendingRetention?
@@ -29,6 +30,7 @@ public final class HistoryPageModel {
     @ObservationIgnored private let store: HistoryStore
     @ObservationIgnored private let meetings: MeetingStore
     @ObservationIgnored private let settings: SettingsMirror
+    @ObservationIgnored private let approvals: Approvals
     @ObservationIgnored private let onDeleted: @MainActor () async -> Void
     @ObservationIgnored private let activeDictation: @MainActor () -> UUID?
     @ObservationIgnored private let stopPlayback: @MainActor () -> Void
@@ -39,6 +41,7 @@ public final class HistoryPageModel {
         store: HistoryStore,
         meetings: MeetingStore,
         settings: SettingsMirror,
+        approvals: Approvals,
         now: @escaping () -> Date = Date.init,
         activeDictation: @escaping @MainActor () -> UUID? = { nil },
         stopPlayback: @escaping @MainActor () -> Void = {},
@@ -47,6 +50,7 @@ public final class HistoryPageModel {
         self.store = store
         self.meetings = meetings
         self.settings = settings
+        self.approvals = approvals
         self.now = now
         self.activeDictation = activeDictation
         self.stopPlayback = stopPlayback
@@ -93,10 +97,14 @@ public final class HistoryPageModel {
 
     public func pendingRetentionMessage(_ kind: Kind) -> String? {
         guard let pending = pendingRetention, pending.kind == kind else { return nil }
-        let days = Self.title(forDays: pending.days)
+        return Self.retentionWarning(kind, days: pending.days, count: pending.count)
+    }
+
+    static func retentionWarning(_ kind: Kind, days: Int, count: Int) -> String {
+        let days = title(forDays: days)
         return switch kind {
-        case .dictations: "Keeping \(days) deletes \(Self.count(pending.count, "dictation")) older than that now, with their audio."
-        case .meetingAudio: "Keeping \(days) deletes the audio of \(Self.count(pending.count, "meeting")) older than that now. Their text stays."
+        case .dictations: "Keeping \(days) deletes \(Self.count(count, "dictation")) older than that now, with their audio."
+        case .meetingAudio: "Keeping \(days) deletes the audio of \(Self.count(count, "meeting")) older than that now. Their text stays."
         }
     }
 
@@ -137,8 +145,7 @@ public final class HistoryPageModel {
         let current = self.days(kind)
         guard days != current else { return }
         pendingRetention = nil
-        let shortens = days > 0 && (current == 0 || days < current)
-        guard shortens else { return apply(days, for: kind) }
+        guard Retention.shortens(days, from: current) else { return apply(days, for: kind) }
         do {
             let older = switch kind {
             case .dictations: try await store.dictations(olderThan: days, now: now())
@@ -163,8 +170,8 @@ public final class HistoryPageModel {
         // Retention follows the setting on its own; this waits for it so the count below is current.
         do {
             switch pending.kind {
-            case .dictations: try await Retention.run(on: store, settings: settings.store, now: now(), keeping: kept)
-            case .meetingAudio: try await MeetingRetention.run(on: meetings, settings: settings.store, now: now())
+            case .dictations: try await Retention.run(on: store, approvals: approvals, now: now(), keeping: kept)
+            case .meetingAudio: try await MeetingRetention.run(on: meetings, approvals: approvals, now: now())
             }
         } catch {
             Log.failure("history-retention-confirm", error: error)
@@ -210,13 +217,9 @@ public final class HistoryPageModel {
     // A dictation still recording keeps its audio and lines, whatever is deleted around it.
     private var kept: Set<UUID> { Set([activeDictation()].compactMap { $0 }) }
 
+    // Chosen here by the user, so it is allowed as it is stored and no question follows.
     private func apply(_ days: Int, for kind: Kind) {
-        switch kind {
-        case .dictations:
-            settings[HistorySettings.retentionDays] = days
-        case .meetingAudio:
-            settings[MeetingsSettings.audioRetentionDays] = days
-        }
-        error = nil
+        let setting = kind == .dictations ? HistorySettings.retentionDays : MeetingsSettings.audioRetentionDays
+        error = approvals.allow(days, for: setting, on: settings) ? nil : Approvals.saveFailure
     }
 }

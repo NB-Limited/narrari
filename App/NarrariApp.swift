@@ -17,7 +17,7 @@ struct NarrariApp: App {
                 meetings: MeetingStore(root: AppPaths.meetings, trash: MeetingStore.moveToTrash), apps: .shared,
                 dataFolder: AppPaths.applicationSupport, dictionary: .shared, prompts: .shared, modes: .shared,
                 templates: AppDelegate.summaryTemplates, voices: VoiceMemory(folder: AppPaths.applicationSupport),
-                announce: SettingsChanges.postOutside
+                announce: SettingsChanges.postOutside, keychain: Keychain.narrari
             ))
             FileHandle.standardOutput.write(Data(reply.output.utf8))
             FileHandle.standardError.write(Data(reply.errors.utf8))
@@ -51,13 +51,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let vocabulary: Vocabulary
     private let vocabularyStatus = ModelStatus()
     private let retention: RetentionSchedule
+    private lazy var changeGuard = ChangeGuard(
+        review: ChangeReview(settings: .shared, keychain: Keychain.narrari, history: history, meetings: meetings, modes: .shared),
+        ask: { [question = ChangeQuestionPanel()] in await question.ask($0) }
+    )
     private let media: MediaControl
     private let history: HistoryStore
     private let sounds: Sounds
     private let motion = ReduceMotion.shared
     private let meeting: MeetingSession
     private lazy var meetingLibrary = MeetingLibrary(
-        store: meetings, processor: meetingProcessing, models: meetingModels, progress: transcriptProgress, settings: .shared
+        store: meetings, processor: meetingProcessing, models: meetingModels, progress: transcriptProgress, settings: .shared,
+        approvals: Approvals(keychain: Keychain.narrari)
     ) { [meeting] in
         meeting.recordingID
     }
@@ -101,8 +106,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.vocabulary = vocabulary
         let session = DictationSession(
             hotkeys: hotkeys, recorder: MicRecorder(settings: .shared, permissions: permissions), transcriber: local,
-            outsideTranscriber: {
-                RemoteTranscriber(settings: .shared, keychain: Keychain.narrari, dictionary: .shared)
+            outsideTranscriber: { mode in
+                RemoteTranscriber(for: mode, settings: .shared, keychain: Keychain.narrari, dictionary: .shared)
                     .map { FallbackTranscriber(primary: $0, fallback: local) }
             },
             modelStatus: speechStatus, livePreview: livePreview, pipeline: pipeline, paster: Paster(settings: .shared),
@@ -119,7 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         self.library = library
         retention = RetentionSchedule(
-            store: history, meetings: meetings, settings: .shared,
+            store: history, meetings: meetings, approvals: Approvals(keychain: Keychain.narrari),
             activeDictation: { session.activeDictationID }, onRemoved: { await library.refresh() }
         )
         fileJob = FileJob(library: library, retranscription: retranscription) { session.modelState == .ready }
@@ -140,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let service = SummaryService(
             templates: summaryTemplates,
             engines: CleanupSummaryEngines(slot: engines, settings: .shared, keychain: Keychain.narrari, store: .shared),
-            dictation: dictating, settings: .shared, clock: ContinuousClock()
+            dictation: dictating, settings: .shared, approvals: Approvals(keychain: Keychain.narrari), clock: ContinuousClock()
         )
         return (service, dictating)
     }
@@ -247,7 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let renaming = SpeakerRenaming(store: meetings, memory: voiceMemory, settings: .shared)
         return MeetingPageContext(
             library: meetingLibrary, session: meeting, playback: playback, apps: .shared, templates: { Self.templateChoices },
-            summaryModels: SummaryModels(settings: .shared, store: .shared),
+            summaryModels: SummaryModels(settings: .shared, keychain: Keychain.narrari, store: .shared),
             makePage: { [meetings, meetingProcessing, meetingModels, transcriptProgress, voiceMemory] meeting, query in
                 MeetingPage(
                     meeting: meeting, store: meetings, processing: meetingProcessing, models: meetingModels, progress: transcriptProgress,
@@ -274,18 +279,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cleanup: CleanupPageModel(engines: cleanupEngines, settings: settingsMirror, keychain: Keychain.narrari),
             prompts: PromptsPageModel(store: .shared),
             dictionary: DictionaryPageModel(store: .shared, settings: settingsMirror, listenerStatus: vocabularyStatus, models: .shared),
-            modes: ModesPageModel(store: .shared, prompts: .shared, settings: settingsMirror, apps: .shared),
+            modes: ModesPageModel(
+                store: .shared, prompts: .shared, settings: settingsMirror, apps: .shared, keychain: Keychain.narrari, allowsOutside: true
+            ),
             history: HistoryPageModel(
                 store: history,
                 meetings: meetings,
                 settings: settingsMirror,
+                approvals: Approvals(keychain: Keychain.narrari),
                 activeDictation: { [session] in session.activeDictationID },
                 stopPlayback: { [playback] in playback.stop() },
                 onDeleted: { [library] in await library.refresh() }
             ),
             recording: RecordingPageModel(settings: settingsMirror, apps: .shared),
             summaries: SummariesPageModel(
-                folder: Self.summaryTemplates, settings: settingsMirror, summaryModels: SummaryModels(settings: .shared, store: .shared)
+                folder: Self.summaryTemplates, settings: settingsMirror, approvals: Approvals(keychain: Keychain.narrari),
+                summaryModels: SummaryModels(settings: .shared, keychain: Keychain.narrari, store: .shared)
             ),
             people: PeoplePageModel(
                 settings: settingsMirror, memory: voiceMemory, renaming: SpeakerRenaming(store: meetings, memory: voiceMemory, settings: .shared)
@@ -383,6 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 session.frontmostAppChanged()
             }
         }
+        changeGuard.start()
         retention.start()
         SettingsChanges.followOutsideWrites()
         speechModels.start()

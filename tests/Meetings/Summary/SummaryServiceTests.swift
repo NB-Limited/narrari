@@ -55,6 +55,7 @@ private struct Finished: MeetingStep {
 struct SummaryServiceTests {
     private let folder = TemporaryFolder()
     private let settings = ThrowawaySettings()
+    private let keychain = FakeKeychain()
     private let clock = TestClock()
     private let dictation = FakeDictation()
     private let store: MeetingStore
@@ -77,7 +78,7 @@ struct SummaryServiceTests {
     private func service(_ engines: FakeSummaryEngines) -> SummaryService {
         SummaryService(
             templates: SummaryTemplateFolder(url: folder.url.appending(path: "Templates"), builtIns: SummaryTemplateFolder.bundled),
-            engines: engines, dictation: dictation, settings: settings.store, clock: clock
+            engines: engines, dictation: dictation, settings: settings.store, approvals: Approvals(keychain: keychain), clock: clock
         )
     }
 
@@ -398,7 +399,10 @@ struct SummaryServiceTests {
         isChosen: Bool, isConnected: Bool, goesOutside: Bool
     ) async throws {
         let id = try await meeting()
-        if isChosen { settings.store.set(SummaryModels.outside, for: MeetingsSettings.summaryModel) }
+        if isChosen {
+            settings.store.set(SummaryModels.outside, for: MeetingsSettings.summaryModel)
+            Approvals(keychain: keychain).approve(SummaryModels.outside, for: MeetingsSettings.summaryModel.key)
+        }
         let onThisMac = FakeCleanupEngine { _ in Self.summary }
         let service = FakeCleanupEngine(runsInApp: false) { _ in Self.summary }
 

@@ -288,14 +288,25 @@ func speech(seconds: Double) -> [Float] {
     (0..<Int(seconds * SpeechAudio.sampleRate)).map { Float(sin(Double($0) * 0.05) * 0.25) }
 }
 
-// Keys in memory, so no test reads or writes the login Keychain.
+// Keys in memory, so no test reads or writes the login Keychain. While locked, reads fail as a locked Keychain's do.
 final class FakeKeychain: KeyStoring {
-    private let keys = Mutex<[String: String]>([:])
+    let isLocked = Mutex(false)
+    private let items = Mutex<[String: (value: String, comment: String?)]>([:])
 
-    func read(_ account: String) -> String? { keys.withLock { $0[account] } }
-    func contains(_ account: String) -> Bool { read(account) != nil }
-    func write(_ value: String, for account: String) { keys.withLock { $0[account] = value } }
-    func delete(_ account: String) { _ = keys.withLock { $0.removeValue(forKey: account) } }
+    func read(_ account: String) throws -> String? {
+        try failWhenLocked()
+        return items.withLock { $0[account]?.value }
+    }
+    func comment(_ account: String) throws -> String? {
+        try failWhenLocked()
+        return items.withLock { $0[account].map { $0.comment ?? "" } }
+    }
+    func write(_ value: String, for account: String, comment: String? = nil) { items.withLock { $0[account] = (value, comment) } }
+    func delete(_ account: String) { _ = items.withLock { $0.removeValue(forKey: account) } }
+
+    private func failWhenLocked() throws {
+        if isLocked.withLock({ $0 }) { throw KeychainError.unexpectedStatus(-25308) }
+    }
 }
 
 // Stands in for the network: a model downloads by gaining a file in the store, halfway first, or fails while failing is on.

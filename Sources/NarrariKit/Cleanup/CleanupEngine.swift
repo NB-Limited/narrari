@@ -4,12 +4,15 @@ public enum CleanupEngineError: ProblemError, Equatable {
     case modelUnavailable
     case generationFailed(status: Int? = nil)
     case replyTooLong
+    case keyForOtherAddress
 
     public var problem: Problem {
         switch self {
         case .modelUnavailable: Problem("cleanup.model-unavailable", "The clean-up model did not load. Try again in Settings, Clean-up.", canRetry: true)
         case .generationFailed: Problem("cleanup.failed", "Clean-up failed. Try again, or choose another model.", canRetry: true)
         case .replyTooLong: Problem("cleanup.too-long", "The clean-up reply ran too long. Try again.", canRetry: true)
+        case .keyForOtherAddress:
+            Problem("cleanup.key-other-address", "The saved key belongs to another address. Add the key for this one in Settings, Clean-up.")
         }
     }
 
@@ -64,7 +67,7 @@ public enum CleanupEngines {
         store: ModelStore,
         onStateChange: @escaping @Sendable (ModelState) -> Void = { _ in }
     ) -> (any CleanupEngine)? {
-        switch settings.value(CleanupSettings.engine) {
+        switch Approvals(keychain: keychain).value(CleanupSettings.engine) {
         case .chat:
             ChatClient(settings: settings, keychain: keychain)
         case .local:

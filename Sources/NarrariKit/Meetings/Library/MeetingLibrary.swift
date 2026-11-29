@@ -77,18 +77,20 @@ public final class MeetingLibrary {
     @ObservationIgnored private let models: MeetingModels
     @ObservationIgnored private let progress: MeetingTranscript.Progress
     @ObservationIgnored private let settings: SettingsStore
+    @ObservationIgnored private let approvals: Approvals
     @ObservationIgnored private let recording: @MainActor () -> UUID?
     @ObservationIgnored private let now: () -> Date
 
     public init(
         store: MeetingStore, processor: any MeetingProcessor, models: MeetingModels, progress: MeetingTranscript.Progress,
-        settings: SettingsStore, recording: @escaping @MainActor () -> UUID?, now: @escaping () -> Date = Date.init
+        settings: SettingsStore, approvals: Approvals, recording: @escaping @MainActor () -> UUID?, now: @escaping () -> Date = Date.init
     ) {
         self.store = store
         self.processor = processor
         self.models = models
         self.progress = progress
         self.settings = settings
+        self.approvals = approvals
         self.recording = recording
         self.now = now
     }
@@ -126,7 +128,7 @@ public final class MeetingLibrary {
 
     public var folders: [String] { groups.map(\.name) }
 
-    public var retentionDays: Int { settings.value(MeetingsSettings.audioRetentionDays) }
+    public var retentionDays: Int { approvals.value(MeetingsSettings.audioRetentionDays) }
 
     public func excerpt(of id: UUID) -> String? {
         hits?.first { $0.meeting.id == id }?.excerpt

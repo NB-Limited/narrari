@@ -77,7 +77,7 @@ private struct ServiceEditor: View {
             FieldLabel(text: "Language")
             TextInput(label: "Language", text: $model.remoteLanguage, placeholder: "Detect", error: model.languageError)
         }
-        KeyField(label: "Speech service key", key: model.key)
+        KeyField(label: "Speech service key", key: model.key, address: model.remoteAddress)
         EditorActions(onDone: model.finishServiceSetup, onCancel: model.cancelServiceSetup)
             .takesEscape()
     }

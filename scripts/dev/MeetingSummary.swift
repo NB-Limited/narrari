@@ -9,8 +9,8 @@ struct NoDictation: DictationActivity {
 
 struct NoKeys: KeyStoring {
     func read(_: String) -> String? { nil }
-    func contains(_: String) -> Bool { false }
-    func write(_: String, for _: String) {}
+    func comment(_: String) -> String? { nil }
+    func write(_: String, for _: String, comment _: String?) {}
     func delete(_: String) {}
 }
 
@@ -76,7 +76,8 @@ func meetingSummaries(_ scratch: ScratchMeetings, out outPath: String, models: [
     let slot = CleanupEngineSlot(settings: scratch.settings, keychain: NoKeys(), store: scratch.models)
     let engines = CleanupSummaryEngines(slot: slot, settings: scratch.settings, keychain: NoKeys(), store: scratch.models)
     let service = SummaryService(
-        templates: templates, engines: engines, dictation: NoDictation(), settings: scratch.settings, clock: ContinuousClock()
+        templates: templates, engines: engines, dictation: NoDictation(), settings: scratch.settings, approvals: Approvals(keychain: NoKeys()),
+        clock: ContinuousClock()
     )
     for model in models {
         scratch.settings.set(model, for: CleanupSettings.localModel)

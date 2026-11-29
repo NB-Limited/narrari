@@ -13,7 +13,8 @@ struct SummariesPageModelTests {
 
     private func page() -> SummariesPageModel {
         SummariesPageModel(
-            folder: templates, settings: settings.mirror, summaryModels: SummaryModels(settings: settings.store, store: ModelStore(root: folder.url))
+            folder: templates, settings: settings.mirror, approvals: Approvals(keychain: FakeKeychain()),
+            summaryModels: SummaryModels(settings: settings.store, keychain: FakeKeychain(), store: ModelStore(root: folder.url))
         )
     }
 

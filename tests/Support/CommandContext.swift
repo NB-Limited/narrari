@@ -8,7 +8,7 @@ extension Command.Context {
     @MainActor
     static func throwaway(
         in folder: TemporaryFolder, settings: SettingsStore, history: HistoryStore? = nil, meetings: MeetingStore? = nil,
-        announced: Announcements = Announcements()
+        announced: Announcements = Announcements(), keychain: FakeKeychain = FakeKeychain()
     ) -> Command.Context {
         Command.Context(
             settings: settings, models: ModelStore(root: folder.url),
@@ -17,7 +17,7 @@ extension Command.Context {
             apps: AppDirectory(), dataFolder: folder.url, dictionary: DictionaryStore(root: folder.url), prompts: PromptStore(root: folder.url),
             modes: ModeStore(root: folder.url),
             templates: SummaryTemplateFolder(url: folder.url.appending(path: "Templates"), builtIns: SummaryTemplateFolder.bundled),
-            voices: VoiceMemory(folder: folder.url), announce: announced.record
+            voices: VoiceMemory(folder: folder.url), announce: announced.record, keychain: keychain
         )
     }
 }

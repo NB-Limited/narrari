@@ -182,6 +182,7 @@ enum WindowMetrics {
     static let trackHeight: CGFloat = 4
     static let knob: CGFloat = 10
     static let aboutWidth: CGFloat = 400
+    static let questionWidth: CGFloat = 360
     static let dropLine: CGFloat = 1.5
 }
 
@@ -195,6 +196,7 @@ enum Motion {
     static let copiedHold: Duration = .milliseconds(1500)
     // A model that loads quicker than this changes nothing on screen.
     static let slowLoad: Duration = .milliseconds(400)
+    static let questionArming: Duration = .milliseconds(500)
     static let loadTurn = 1.0
     static let loadArc = 0.3
     static let loadTrack = 0.2

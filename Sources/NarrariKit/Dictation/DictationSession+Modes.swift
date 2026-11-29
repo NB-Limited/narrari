@@ -49,7 +49,7 @@ extension DictationSession {
         case .local:
             Log.event("speech-on-this-mac")
         case .outside:
-            outside = outsideTranscriber()
+            outside = outsideTranscriber(mode.id)
             if outside == nil { Log.event("speech-outside-not-set-up") } else { Log.event("speech-outside") }
         }
         return (

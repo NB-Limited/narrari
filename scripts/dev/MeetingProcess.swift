@@ -45,7 +45,7 @@ func meetingProcess(_ scratch: ScratchMeetings) async throws {
     let summary = SummaryService(
         templates: SummaryTemplateFolder(url: scratch.data.appending(path: "Templates"), builtIns: SummaryTemplateFolder.bundled),
         engines: CleanupSummaryEngines(slot: slot, settings: scratch.settings, keychain: NoKeys(), store: scratch.models),
-        dictation: NoDictation(), settings: scratch.settings, clock: ContinuousClock()
+        dictation: NoDictation(), settings: scratch.settings, approvals: Approvals(keychain: NoKeys()), clock: ContinuousClock()
     )
     let processing = MeetingProcessing(
         store: scratch.store, echo: echo,

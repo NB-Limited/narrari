@@ -11,6 +11,7 @@ Native macOS menu bar app for dictation and meeting notes. Swift 6, SwiftUI, App
 - An error Narrari throws gives a `Problem`; screens and files take its message or code, never system text (DESIGN.md, Problems).
 - All logic lives in `Sources/NarrariKit/`, one folder per concern. `App/` holds views and wiring only.
 - Every setting and its default lives in `Sources/NarrariKit/Settings/`.
+- A setting that sends words out, turns sending on or deletes them is listed in `ChangeReview.resting`, and so are the modes set to the outside speech service. Code acts on its allowed value from `Approvals` and a settings page shows it, never the stored one; a page allows only what the user typed or picked.
 - Tests live in `tests/`, mirroring `Sources/NarrariKit/`. Mock only at system boundaries.
 - Stores and permission reads are passed in, never defaulted to `.shared` or the system. `App/NarrariApp.swift` is the one place that picks the real ones, so no test can reach real data or ask the system on the main thread.
 - A standard a script can check goes into `scripts/check.sh`, with a bad sample in `scripts/check-rules.sh`. No exception lists and no disable comments: fix the hit.

@@ -76,6 +76,8 @@ public protocol ListedSetting: Sendable {
     // False when the text is not a value of this setting.
     func set(_ text: String, in settings: SettingsStore) -> Bool
     func reset(in settings: SettingsStore)
+    // False while the shipped default holds because nothing was ever written.
+    func isSet(in settings: SettingsStore) -> Bool
 }
 
 extension Setting: ListedSetting where Value: SettingValue {
@@ -94,6 +96,10 @@ extension Setting: ListedSetting where Value: SettingValue {
 
     public func reset(in settings: SettingsStore) {
         settings.reset(self)
+    }
+
+    public func isSet(in settings: SettingsStore) -> Bool {
+        settings.hasValue(for: self)
     }
 }
 

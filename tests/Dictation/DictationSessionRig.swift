@@ -51,7 +51,7 @@ final class SessionRig {
             clock: clock
         )
         session = DictationSession(
-            hotkeys: hotkeys, recorder: recorder, transcriber: transcriber, outsideTranscriber: { outside },
+            hotkeys: hotkeys, recorder: recorder, transcriber: transcriber, outsideTranscriber: { _ in outside },
             modelStatus: modelStatus, livePreview: LivePreview(transcriber: transcriber, clock: clock),
             pipeline: pipeline, paster: paster, media: media, sounds: sounds, history: history, modes: modes,
             settings: settings.store, timing: { [weak self, timing] in self?.timing ?? timing },
