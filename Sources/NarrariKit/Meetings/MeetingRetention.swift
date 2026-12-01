@@ -2,8 +2,8 @@ import Foundation
 
 // A meeting whose day is more than the set number of days ago loses its audio; its text stays.
 public enum MeetingRetention {
-    public static func run(on store: MeetingStore, settings: SettingsStore, now: Date) async throws {
-        guard let cutoff = cutoff(days: settings.value(MeetingsSettings.audioRetentionDays), now: now, calendar: store.calendar) else { return }
+    public static func run(on store: MeetingStore, approvals: Approvals, now: Date) async throws {
+        guard let cutoff = cutoff(days: approvals.value(MeetingsSettings.audioRetentionDays), now: now, calendar: store.calendar) else { return }
         try await store.removeAudio(startedBefore: cutoff)
     }
 

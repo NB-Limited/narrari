@@ -56,6 +56,7 @@ struct DictationSessionHistoryTests {
         await historyChanges.next()
         let page = HistoryPageModel(
             store: rig.history, meetings: MeetingStore(root: rig.folder.url.appending(path: "Meetings"), trash: { _ in }), settings: rig.settings.mirror,
+            approvals: Approvals(keychain: FakeKeychain()),
             activeDictation: { rig.session.activeDictationID }
         )
 

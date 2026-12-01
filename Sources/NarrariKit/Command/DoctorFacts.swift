@@ -6,6 +6,7 @@ extension DoctorFacts {
     @MainActor
     static func collect(in context: Command.Context) async -> DoctorFacts {
         let settings = context.settings
+        let approvals = Approvals(keychain: context.keychain)
         let running = runningApp()
         let reports = running.map(appReports(of:)) ?? AppReports()
         let devices = inputs(settings)
@@ -21,8 +22,8 @@ extension DoctorFacts {
             isChosenMicrophoneMissing: devices.isChosenMissing,
             output: output(),
             speech: speech(settings, context.models),
-            speechService: settings.value(SpeechSettings.usesRemote) ? .on(host: host(settings.value(SpeechSettings.remoteAddress))) : .off,
-            cleanup: cleanup(settings, context.models),
+            speechService: approvals.value(SpeechSettings.usesRemote) ? .on(host: host(approvals.value(SpeechSettings.remoteAddress))) : .off,
+            cleanup: cleanup(settings, approvals, context.models),
             meetingModels: MeetingModels.all.map { LocalModel(name: $0.name, bytesOnDisk: bytes(of: $0.folder, in: context.models)) },
             dataBytes: try? ModelStore.bytes(in: context.dataFolder),
             history: try? await context.history.usage(),
@@ -127,11 +128,11 @@ extension DoctorFacts {
         models.isPresent(named: folder) ? (try? models.bytesOnDisk(named: folder)) ?? 0 : 0
     }
 
-    private static func cleanup(_ settings: SettingsStore, _ models: ModelStore) -> Cleanup {
+    private static func cleanup(_ settings: SettingsStore, _ approvals: Approvals, _ models: ModelStore) -> Cleanup {
         guard settings.value(CleanupSettings.isEnabled) else { return .off }
-        switch settings.value(CleanupSettings.engine) {
+        switch approvals.value(CleanupSettings.engine) {
         case .chat:
-            return .outside(host: host(settings.value(CleanupSettings.chatAddress)))
+            return .outside(host: host(approvals.value(CleanupSettings.chatAddress)))
         case .local:
             let model = ModelReference(settings.value(CleanupSettings.localModel))
             let bytes = (try? LocalModelEngine(model: model, store: models).bytesOnDisk()) ?? 0

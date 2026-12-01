@@ -5,7 +5,8 @@ import Testing
 struct ChatClientTests {
     @Test func sends_the_instruction_as_system_and_the_transcript_as_user() async throws {
         let stub = HTTPStub { _ in .json(#"{"choices":[{"message":{"role":"assistant","content":"Hello, Anna."}}]}"#) }
-        let client = ChatClient(address: stub.address, model: "gpt-4.1-mini", key: "sk-test", session: stub.session)
+        let key = ServiceKey(for: stub.address, key: "sk-test")
+        let client = ChatClient(address: stub.address, model: "gpt-4.1-mini", key: key, session: stub.session)
 
         let reply = try await client.rewrite("hello anna", instruction: "Clean it up.", growth: Prompt.tidy.growth)
 
@@ -31,6 +32,19 @@ struct ChatClientTests {
         #expect(stub.requests.first?.headers["Authorization"] == nil)
     }
 
+    @Test func key_saved_for_another_host_or_port_is_never_sent() async throws {
+        let stub = HTTPStub { _ in .json(#"{"choices":[{"message":{"content":"ok"}}]}"#) }
+        for saved in ["https://api.example.com/v1", "https://\(stub.host):8443/v1"] {
+            let key = ServiceKey(for: try ServiceAddress(saved), key: "sk-test")
+            let client = ChatClient(address: stub.address, model: "gpt-4.1-mini", key: key, session: stub.session)
+
+            await #expect(throws: CleanupEngineError.keyForOtherAddress) {
+                try await client.rewrite("hello", instruction: "Tidy.", growth: Prompt.tidy.growth)
+            }
+        }
+        #expect(stub.requests.isEmpty)
+    }
+
     @Test(arguments: [
         HTTPStub.Reply.json(#"{"error":{"message":"rate limited"}}"#, status: 429),
         .json(#"{"choices":[]}"#),
@@ -40,7 +54,7 @@ struct ChatClientTests {
     ])
     func unusable_reply_is_a_generation_failure(reply: HTTPStub.Reply) async {
         let stub = HTTPStub { _ in reply }
-        let client = ChatClient(address: stub.address, model: "gpt-4.1-mini", key: "sk-test", session: stub.session)
+        let client = ChatClient(address: stub.address, model: "gpt-4.1-mini", key: nil, session: stub.session)
 
         await #expect {
             try await client.rewrite("hello", instruction: "Tidy.", growth: Prompt.tidy.growth)

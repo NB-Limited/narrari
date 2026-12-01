@@ -4,12 +4,15 @@ public enum RemoteTranscriberError: ProblemError, Equatable {
     case overLimit(bytes: Int, limit: Int)
     case timedOut
     case serviceFailed(status: Int? = nil)
+    case keyForOtherAddress
 
     public var problem: Problem {
         switch self {
         case .overLimit: Problem("remote-speech.over-limit", "The audio is too large for the outside service. Transcribe it on this Mac.")
         case .timedOut: Problem("remote-speech.timed-out", "The outside service took too long. Try again.", canRetry: true)
         case .serviceFailed: Problem("remote-speech.failed", "The outside service failed. Check its address and key in Settings, Speech.", canRetry: true)
+        case .keyForOtherAddress:
+            Problem("remote-speech.key-other-address", "The saved key belongs to another address. Add the key for this one in Settings, Speech.")
         }
     }
 
@@ -24,7 +27,7 @@ public struct RemoteTranscriber: Transcriber {
         public var address: ServiceAddress
         public var model: String
         public var language: String
-        public var key: String?
+        public var key: ServiceKey?
         public var sizeLimitBytes: Int
         public var timeLimit: Duration
 
@@ -32,7 +35,7 @@ public struct RemoteTranscriber: Transcriber {
             address: ServiceAddress,
             model: String,
             language: String = "",
-            key: String? = nil,
+            key: ServiceKey? = nil,
             sizeLimitBytes: Int = SpeechSettings.remoteSizeLimitBytes.defaultValue,
             timeLimit: Duration = .seconds(SpeechSettings.remoteTimeLimit.defaultValue)
         ) {
@@ -65,18 +68,20 @@ public struct RemoteTranscriber: Transcriber {
         self.clock = clock
     }
 
-    public init?(settings: SettingsStore, keychain: any KeyStoring, dictionary: DictionaryStore) {
-        guard settings.value(SpeechSettings.usesRemote) else { return nil }
+    // Only for a mode allowed to send its audio out, and only to the allowed address, never the stored one.
+    public init?(for mode: String, settings: SettingsStore, keychain: any KeyStoring, dictionary: DictionaryStore) {
+        let approvals = Approvals(keychain: keychain)
+        guard approvals.value(SpeechSettings.usesRemote), approvals.sendsSpeech(from: mode) else { return nil }
         let address: ServiceAddress
         do {
-            address = try ServiceAddress(settings.value(SpeechSettings.remoteAddress))
+            address = try ServiceAddress(approvals.value(SpeechSettings.remoteAddress))
         } catch {
             Log.failure("speech-address-refused", error: error)
             return nil
         }
-        let key: String?
+        let key: ServiceKey?
         do {
-            key = try keychain.read(SpeechSettings.remoteKeyAccount)
+            key = try ServiceKey.read(SpeechSettings.remoteKeyAccount, from: keychain)
         } catch {
             Log.failure("speech-key-read", error: error)
             key = nil
@@ -94,9 +99,10 @@ public struct RemoteTranscriber: Transcriber {
         )
     }
 
-    public static func isSetUp(settings: SettingsStore) -> Bool {
-        settings.value(SpeechSettings.usesRemote)
-            && ServiceAddress.problem(with: settings.value(SpeechSettings.remoteAddress)) == nil
+    public static func isSetUp(settings: SettingsStore, keychain: any KeyStoring) -> Bool {
+        let approvals = Approvals(keychain: keychain)
+        return approvals.value(SpeechSettings.usesRemote)
+            && ServiceAddress.problem(with: approvals.value(SpeechSettings.remoteAddress)) == nil
             && !settings.value(SpeechSettings.remoteModel).trimmingCharacters(in: .whitespaces).isEmpty
     }
 
@@ -109,7 +115,10 @@ public struct RemoteTranscriber: Transcriber {
             Log.event("remote-transcribe-over-limit")
             throw RemoteTranscriberError.overLimit(bytes: audio.count, limit: configuration.sizeLimitBytes)
         }
-        let request = makeRequest(audio: audio)
+        guard let request = OutsideService.authorized(makeRequest(audio: audio), to: configuration.address, with: configuration.key) else {
+            Log.failure("speech-key-other-host")
+            throw RemoteTranscriberError.keyForOtherAddress
+        }
         let text: String
         do {
             text = try await withTimeLimit(configuration.timeLimit, clock: clock) { [session] in
@@ -157,9 +166,6 @@ public struct RemoteTranscriber: Transcriber {
         var request = URLRequest(url: configuration.address.endpoint("audio/transcriptions"))
         request.httpMethod = "POST"
         request.setValue("multipart/form-data; boundary=\(form.boundary)", forHTTPHeaderField: "Content-Type")
-        if let key = configuration.key, !key.isEmpty {
-            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        }
         request.httpBody = form.finished()
         return request
     }

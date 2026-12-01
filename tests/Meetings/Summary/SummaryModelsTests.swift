@@ -10,9 +10,10 @@ struct SummaryModelsTests {
         let store = ModelStore(root: folder.url)
         let hub = store.directory(named: "huggingface")
         try FileManager.default.createDirectory(at: hub.appending(path: "models--mlx-community--Qwen3.5-4B-MLX-4bit"), withIntermediateDirectories: true)
-        let models = SummaryModels(settings: settings.store, store: store)
+        let keychain = FakeKeychain()
+        let models = SummaryModels(settings: settings.store, keychain: keychain, store: store)
         let before = models.choices().map(\.name)
-        settings.store.set("https://chat.example.com", for: CleanupSettings.chatAddress)
+        Approvals(keychain: keychain).approve("https://chat.example.com", for: CleanupSettings.chatAddress.key)
         settings.store.set("small-chat-1", for: CleanupSettings.chatModel)
 
         #expect(before == ["Qwen3.5 2B", "Qwen3.5 4B"])

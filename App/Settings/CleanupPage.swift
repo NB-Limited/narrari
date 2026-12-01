@@ -37,7 +37,7 @@ struct CleanupPage: View {
 
     @ViewBuilder private var localModels: some View {
         ModelList(model: model, job: .cleanup)
-        if let error = model.deletionError {
+        if let error = model.deletionError ?? model.saveError {
             FormError(message: error).padding(.top, ControlMetrics.errorGap)
         }
     }
@@ -65,7 +65,7 @@ private struct ServiceEditor: View {
                 isFullWidth: true
             )
         }
-        KeyField(label: "Chat service key", key: model.key)
+        KeyField(label: "Chat service key", key: model.key, address: model.chatAddress)
         EditorActions(onDone: model.finishServiceSetup, onCancel: model.cancelServiceSetup)
             .takesEscape()
     }

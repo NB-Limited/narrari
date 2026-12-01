@@ -5,24 +5,25 @@ public struct ChatClient: CleanupEngine {
     public let runsInApp = false
     public var state: ModelState { .ready }
 
-    private let endpoint: URL
-    private let key: String?
+    private let address: ServiceAddress
+    private let key: ServiceKey?
     private let session: URLSession
 
-    public init(address: ServiceAddress, model: String, key: String?, session: URLSession = OutsideService.makeSession()) {
+    public init(address: ServiceAddress, model: String, key: ServiceKey?, session: URLSession = OutsideService.makeSession()) {
         name = model
-        endpoint = address.endpoint("chat/completions")
+        self.address = address
         self.key = key
         self.session = session
     }
 
-    public static func isSetUp(settings: SettingsStore) -> Bool {
-        ServiceAddress.problem(with: settings.value(CleanupSettings.chatAddress)) == nil
+    public static func isSetUp(settings: SettingsStore, keychain: any KeyStoring) -> Bool {
+        ServiceAddress.problem(with: Approvals(keychain: keychain).value(CleanupSettings.chatAddress)) == nil
             && !settings.value(CleanupSettings.chatModel).trimmingCharacters(in: .whitespaces).isEmpty
     }
 
+    // The allowed address, never the stored one, which may be waiting for the user's OK.
     public init?(settings: SettingsStore, keychain: any KeyStoring) {
-        let text = settings.value(CleanupSettings.chatAddress)
+        let text = Approvals(keychain: keychain).value(CleanupSettings.chatAddress)
         guard !text.isEmpty else {
             Log.failure("chat-address-missing")
             return nil
@@ -34,9 +35,9 @@ public struct ChatClient: CleanupEngine {
             Log.failure("chat-address-refused", error: error)
             return nil
         }
-        let key: String?
+        let key: ServiceKey?
         do {
-            key = try keychain.read(CleanupSettings.chatKeyAccount)
+            key = try ServiceKey.read(CleanupSettings.chatKeyAccount, from: keychain)
         } catch {
             Log.failure("chat-key-read", error: error)
             key = nil
@@ -48,11 +49,12 @@ public struct ChatClient: CleanupEngine {
     public func unload() async {}
 
     public func rewrite(_ transcript: String, instruction: String, growth _: ReplyGrowth) async throws -> String {
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let key, !key.isEmpty {
-            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        var plain = URLRequest(url: address.endpoint("chat/completions"))
+        plain.httpMethod = "POST"
+        plain.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        guard var request = OutsideService.authorized(plain, to: address, with: key) else {
+            Log.failure("chat-key-other-host")
+            throw CleanupEngineError.keyForOtherAddress
         }
         request.httpBody = try JSONEncoder().encode(ChatRequest(
             model: name,

@@ -10,6 +10,9 @@ struct SummaryModelRow: View {
             RowLine(title: "Summary model") {
                 Popup(label: "Summary model", selection: $model.summaryModel, options: model.summaryOptions.map { ($0.id, $0.name) })
             }
+            if let error = model.saveError {
+                FormError(message: error).padding(.top, ControlMetrics.errorGap)
+            }
             if !model.isOutsideSetUp {
                 QuietLine(text: "To summarise with an outside service, set it up on the Clean-up page.")
             } else if model.summaryModel == SummaryModels.outside {

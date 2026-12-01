@@ -4,7 +4,7 @@ import Testing
 
 struct MeetingRetentionTests {
     private let folder = TemporaryFolder()
-    private let settings = ThrowawaySettings()
+    private let approvals = Approvals(keychain: FakeKeychain())
     private let store: MeetingStore
     private let now = try! Date("2026-11-19T12:00:00Z", strategy: .iso8601)
 
@@ -37,8 +37,9 @@ struct MeetingRetentionTests {
         let recording = try await recorded(at: "2026-11-01T11:00:00Z", state: .recording)
         let importing = try await recorded(at: "2026-11-01T12:00:00Z", state: .importing)
         let untranscribed = try await recorded(at: "2026-11-01T13:00:00Z", isProcessed: false)
+        approvals.approve("7", for: MeetingsSettings.audioRetentionDays.key)
 
-        try await MeetingRetention.run(on: store, settings: settings.store, now: now)
+        try await MeetingRetention.run(on: store, approvals: approvals, now: now)
 
         #expect(try files(in: eightDays) == ["meeting.json", "summary.md"])
         for kept in [sevenDays, pinned, recording, importing, untranscribed] {
@@ -47,11 +48,11 @@ struct MeetingRetentionTests {
     }
 
     @Test func meeting_audio_follows_its_own_setting_and_zero_days_keeps_it_forever() async throws {
-        settings.store.set(1, for: HistorySettings.retentionDays)
-        settings.store.set(0, for: MeetingsSettings.audioRetentionDays)
+        approvals.approve("1", for: HistorySettings.retentionDays.key)
+        approvals.approve("0", for: MeetingsSettings.audioRetentionDays.key)
         let lastYear = try await recorded(at: "2025-10-01T08:00:00Z")
 
-        try await MeetingRetention.run(on: store, settings: settings.store, now: now)
+        try await MeetingRetention.run(on: store, approvals: approvals, now: now)
 
         #expect(try files(in: lastYear) == ["meeting.json", "summary.md", "mic.caf", "system.caf"])
     }

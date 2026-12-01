@@ -1,10 +1,17 @@
 import Foundation
 
 public enum Retention {
+    static let settings = [HistorySettings.retentionDays, MeetingsSettings.audioRetentionDays]
+
+    // 0 or less keeps forever, so only a positive time below the current one shortens it.
+    static func shortens(_ days: Int, from current: Int) -> Bool {
+        days > 0 && (current <= 0 || days < current)
+    }
+
     public static func run(
-        on store: HistoryStore, settings: SettingsStore, now: Date, keeping kept: Set<UUID> = []
+        on store: HistoryStore, approvals: Approvals, now: Date, keeping kept: Set<UUID> = []
     ) async throws {
-        let days = settings.value(HistorySettings.retentionDays)
+        let days = approvals.value(HistorySettings.retentionDays)
         guard days > 0 else { return }
         try await store.removeDays(olderThan: days, now: now, keeping: kept)
     }
@@ -15,7 +22,7 @@ public enum Retention {
 public final class RetentionSchedule {
     private let store: HistoryStore
     private let meetings: MeetingStore
-    private let settings: SettingsStore
+    private let approvals: Approvals
     private let activeDictation: @MainActor () -> UUID?
     private let onRemoved: @MainActor () async -> Void
     private let clock: any Clock<Duration>
@@ -27,7 +34,7 @@ public final class RetentionSchedule {
     public init(
         store: HistoryStore,
         meetings: MeetingStore,
-        settings: SettingsStore,
+        approvals: Approvals,
         activeDictation: @escaping @MainActor () -> UUID? = { nil },
         onRemoved: @escaping @MainActor () async -> Void = {},
         clock: any Clock<Duration> = ContinuousClock(),
@@ -35,7 +42,7 @@ public final class RetentionSchedule {
     ) {
         self.store = store
         self.meetings = meetings
-        self.settings = settings
+        self.approvals = approvals
         self.activeDictation = activeDictation
         self.onRemoved = onRemoved
         self.clock = clock
@@ -47,7 +54,7 @@ public final class RetentionSchedule {
     }
 
     public func start() {
-        let updates = SettingsChanges.updates(of: [HistorySettings.retentionDays.key, MeetingsSettings.audioRetentionDays.key])
+        let updates = SettingsChanges.updates(of: Set(Retention.settings.map(\.key)))
         tasks = [
             Task { [weak self, store, clock] in
                 do {
@@ -68,12 +75,12 @@ public final class RetentionSchedule {
 
     private func apply() async {
         do {
-            try await Retention.run(on: store, settings: settings, now: now(), keeping: Set([activeDictation()].compactMap { $0 }))
+            try await Retention.run(on: store, approvals: approvals, now: now(), keeping: Set([activeDictation()].compactMap { $0 }))
         } catch {
             Log.failure("history-retention", error: error)
         }
         do {
-            try await MeetingRetention.run(on: meetings, settings: settings, now: now())
+            try await MeetingRetention.run(on: meetings, approvals: approvals, now: now())
         } catch {
             Log.failure("meeting-retention", error: error)
         }

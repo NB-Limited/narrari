@@ -31,7 +31,7 @@ public struct CleanupSummaryEngines: SummaryEngines {
     }
 
     public func outside() -> SummaryEngine? {
-        guard ChatClient.isSetUp(settings: settings), let client = ChatClient(settings: settings, keychain: keychain) else {
+        guard ChatClient.isSetUp(settings: settings, keychain: keychain), let client = ChatClient(settings: settings, keychain: keychain) else {
             return nil
         }
         return SummaryEngine(client)

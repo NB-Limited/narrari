@@ -25,10 +25,11 @@ public final class SummariesPageModel: BuiltInList {
     public private(set) var textError: String?
     public private(set) var pendingDeletion: String?
     public private(set) var error: String?
-    // Empty stands for the clean-up model, so summaries follow clean-up when its model changes.
+    public private(set) var saveError: String?
+    // Empty stands for the clean-up model, so summaries follow clean-up when its model changes. Picked here, so it is allowed as written.
     public var summaryModel: String {
-        get { settings[MeetingsSettings.summaryModel] }
-        set { settings[MeetingsSettings.summaryModel] = newValue }
+        get { approvals.value(MeetingsSettings.summaryModel, on: settings) }
+        set { saveError = approvals.allow(newValue, for: MeetingsSettings.summaryModel, on: settings) ? nil : Approvals.saveFailure }
     }
     // The clean-up model's row carries the empty value; the chat service is listed while chosen, even once removed.
     public private(set) var summaryOptions: [SummaryModels.Choice] = []
@@ -36,11 +37,13 @@ public final class SummariesPageModel: BuiltInList {
 
     @ObservationIgnored private let folder: SummaryTemplateFolder
     @ObservationIgnored private let settings: SettingsMirror
+    @ObservationIgnored private let approvals: Approvals
     @ObservationIgnored private let summaryModels: SummaryModels
 
-    public init(folder: SummaryTemplateFolder, settings: SettingsMirror, summaryModels: SummaryModels) {
+    public init(folder: SummaryTemplateFolder, settings: SettingsMirror, approvals: Approvals, summaryModels: SummaryModels) {
         self.folder = folder
         self.settings = settings
+        self.approvals = approvals
         self.summaryModels = summaryModels
         SettingsChanges.follow([SummariesPageModel.changeKey], by: self) { $0.readTemplates() }
         let offered = [CleanupSettings.localModel, CleanupSettings.chatAddress, CleanupSettings.chatModel].map(\.key)

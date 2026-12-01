@@ -10,16 +10,18 @@ public final class SummaryService: MeetingStep {
     private let engines: any SummaryEngines
     private let dictation: any DictationActivity
     private let settings: SettingsStore
+    private let approvals: Approvals
     private let clock: any Clock<Duration>
 
     public init(
         templates: SummaryTemplateFolder, engines: any SummaryEngines, dictation: any DictationActivity, settings: SettingsStore,
-        clock: any Clock<Duration>
+        approvals: Approvals, clock: any Clock<Duration>
     ) {
         self.templates = templates
         self.engines = engines
         self.dictation = dictation
         self.settings = settings
+        self.approvals = approvals
         self.clock = clock
     }
 
@@ -79,7 +81,7 @@ public final class SummaryService: MeetingStep {
 
     // A model chosen and since deleted, or a service since removed, gives way to the clean-up model on this Mac.
     private func engine(for meeting: Meeting) async throws -> SummaryEngine {
-        let chosen = SummaryModels.resolved(meeting.summaryModel, settings: settings)
+        let chosen = SummaryModels.resolved(meeting.summaryModel, settings: settings, approvals: approvals)
         if chosen == SummaryModels.outside, let outside = engines.outside() {
             Log.event("meeting-summary-outside")
             return outside

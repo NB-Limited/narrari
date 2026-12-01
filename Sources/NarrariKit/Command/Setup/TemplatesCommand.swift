@@ -34,8 +34,8 @@ public enum TemplatesCommand: Sendable, Equatable {
     @MainActor
     func run(in context: Command.Context) -> Command.Reply {
         let page = SummariesPageModel(
-            folder: context.templates, settings: SettingsMirror(context.settings),
-            summaryModels: SummaryModels(settings: context.settings, store: context.models)
+            folder: context.templates, settings: SettingsMirror(context.settings), approvals: Approvals(keychain: context.keychain),
+            summaryModels: SummaryModels(settings: context.settings, keychain: context.keychain, store: context.models)
         )
         page.readTemplates()
         if let error = page.error { return .failed(error + "\n") }

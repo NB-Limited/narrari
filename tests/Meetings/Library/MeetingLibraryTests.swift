@@ -21,7 +21,8 @@ struct MeetingLibraryTests {
         fetch = FakeModelFetch(store: modelStore, isHeld: true)
         models = MeetingModels(store: modelStore, fetch: fetch.fetch)
         library = MeetingLibrary(
-            store: store, processor: processor, models: models, progress: MeetingTranscript.Progress(), settings: settings.store, recording: { nil }
+            store: store, processor: processor, models: models, progress: MeetingTranscript.Progress(), settings: settings.store,
+            approvals: Approvals(keychain: FakeKeychain()), recording: { nil }
         )
     }
 

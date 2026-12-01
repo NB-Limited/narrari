@@ -5,16 +5,17 @@ import SwiftUI
 struct KeyField: View {
     let label: String
     @Bindable var key: StoredKey
+    let address: String
 
     var body: some View {
         FieldLabel(text: "Key")
         if key.isReplacing {
             TextInput(
                 label: label, text: $key.draft, placeholder: "Paste the key", leadingSymbol: "lock.fill",
-                isSecure: true, error: key.error, onSubmit: key.save
+                isSecure: true, error: key.error, onSubmit: { key.save(for: address) }
             )
             HStack(spacing: Space.s8) {
-                Button("Save key", action: key.save).buttonStyle(.primary)
+                Button("Save key") { key.save(for: address) }.buttonStyle(.primary)
                 Button("Cancel", action: key.cancel)
                     .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)

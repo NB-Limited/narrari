@@ -89,7 +89,7 @@ public final class DictationSession {
     @ObservationIgnored let recorder: any AudioCapture
     @ObservationIgnored let transcriber: any Transcriber
     // Built for each dictation that uses it, so a changed address, model or key applies at once.
-    @ObservationIgnored let outsideTranscriber: @MainActor () -> (any Transcriber)?
+    @ObservationIgnored let outsideTranscriber: @MainActor (_ mode: String) -> (any Transcriber)?
     @ObservationIgnored let modelStatus: ModelStatus
     @ObservationIgnored let livePreview: LivePreview
     @ObservationIgnored let pipeline: TextPipeline
@@ -124,7 +124,7 @@ public final class DictationSession {
         hotkeys: any HotkeySource,
         recorder: any AudioCapture,
         transcriber: any Transcriber,
-        outsideTranscriber: @escaping @MainActor () -> (any Transcriber)? = { nil },
+        outsideTranscriber: @escaping @MainActor (_ mode: String) -> (any Transcriber)? = { _ in nil },
         modelStatus: ModelStatus = ModelStatus(),
         livePreview: LivePreview,
         pipeline: TextPipeline,

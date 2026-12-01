@@ -324,7 +324,8 @@ struct MeetingSessionTests {
         let models = ModelStore(root: folder.url.appending(path: "Models"))
         let library = MeetingLibrary(
             store: store, processor: processor, models: MeetingModels(store: models, fetch: FakeModelFetch(store: models).fetch),
-            progress: MeetingTranscript.Progress(), settings: settings.store, recording: { [session] in session.recordingID }
+            progress: MeetingTranscript.Progress(), settings: settings.store, approvals: Approvals(keychain: FakeKeychain()),
+            recording: { [session] in session.recordingID }
         )
         let meeting = try await store.meeting(id)
         #expect(session.state == .idle)

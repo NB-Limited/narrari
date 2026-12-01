@@ -12,6 +12,7 @@ public final class CleanupPageModel {
     public private(set) var pendingDeletion: String?
     public private(set) var deletionError: String?
     public private(set) var otherModels: [CachedModel] = []
+    public private(set) var saveError: String?
     public private(set) var isEditingService = false
     public var side = ModelSide.thisMac
 
@@ -20,15 +21,16 @@ public final class CleanupPageModel {
         set { settings[CleanupSettings.isEnabled] = newValue }
     }
     public var usesOutsideService: Bool {
-        get { settings[CleanupSettings.engine] == .chat }
-        set { settings[CleanupSettings.engine] = newValue ? .chat : .local }
+        get { approvals.value(CleanupSettings.engine, on: settings) == .chat }
+        set { allow(newValue ? CleanupEngineKind.chat : .local, for: CleanupSettings.engine) }
     }
-    // While the service editor is open, its fields show what the user typed, whatever else changes the settings.
+    // While the service editor is open, its fields show what the user typed, whatever else changes the settings. Otherwise
+    // the address is the allowed one, since one written from outside is not used before the user's OK. Only Done keeps it.
     public var chatAddress: String {
-        get { service?.address ?? settings[CleanupSettings.chatAddress] }
+        get { service?.address ?? approvals.value(CleanupSettings.chatAddress, on: settings) }
         set {
             service?.address = newValue
-            if ServiceAddress.isStorable(newValue) { settings[CleanupSettings.chatAddress] = newValue }
+            key.refresh(for: newValue)
         }
     }
     public var chatModel: String {
@@ -52,6 +54,7 @@ public final class CleanupPageModel {
     public var skippedLanguages: [String] { settings[CleanupSettings.skippedLanguages] }
 
     @ObservationIgnored private let settings: SettingsMirror
+    @ObservationIgnored private let approvals: Approvals
     @ObservationIgnored private let catalogue: [CatalogueModel]
     private var savedService: ServiceFields?
     private var service: ServiceFields?
@@ -72,6 +75,7 @@ public final class CleanupPageModel {
         self.engines = engines
         self.settings = settings
         self.catalogue = catalogue
+        approvals = Approvals(keychain: keychain)
         key = StoredKey(account: CleanupSettings.chatKeyAccount, keychain: keychain)
     }
 
@@ -134,6 +138,7 @@ public final class CleanupPageModel {
     // Choosing a model that is not loaded loads it, which downloads it first when it is not on this Mac.
     public func choose(_ model: CatalogueModel) {
         deletionError = nil
+        saveError = nil
         guard catalogue.contains(model) else { return }
         let isLoaded = ModelReference(model.id).id == localModel.id
         if !isLoaded {
@@ -188,7 +193,9 @@ public final class CleanupPageModel {
     }
 
     public var serviceRow: OutsideServiceRow {
-        let status: OutsideServiceRow.Status = if usesOutsideService, let problem = addressError ?? modelError {
+        let status: OutsideServiceRow.Status = if let saveError {
+            .problem(saveError)
+        } else if usesOutsideService, let problem = addressError ?? modelError {
             .problem(problem)
         } else if usesOutsideService {
             .inUse
@@ -210,13 +217,13 @@ public final class CleanupPageModel {
         service = savedService
         triedDone = false
         isEditingService = true
-        key.refresh()
+        key.refresh(for: chatAddress)
     }
 
     // Done keeps the fields only once the service can be used; it never switches clean-up to it.
     public func finishServiceSetup() {
         triedDone = true
-        guard addressError == nil, modelError == nil else { return }
+        guard addressError == nil, modelError == nil, let typed = service?.address, allow(typed, for: CleanupSettings.chatAddress) else { return }
         closeServiceSetup(keeping: service)
     }
 
@@ -224,10 +231,18 @@ public final class CleanupPageModel {
         closeServiceSetup(keeping: savedService)
     }
 
+    // Chosen here by the user, so it is allowed as it is written, even when it matches the one allowed, and no question follows.
+    @discardableResult
+    private func allow<Value: SettingValue>(_ value: Value, for setting: Setting<Value>) -> Bool {
+        let isSaved = approvals.allow(value, for: setting, on: settings)
+        saveError = isSaved ? nil : Approvals.saveFailure
+        return isSaved
+    }
+
+    // The fields saved as they are typed go back; the address only Done writes, so Cancel leaves it as it is.
     private func closeServiceSetup(keeping fields: ServiceFields?) {
         service = nil
         if let fields {
-            chatAddress = fields.address
             chatModel = fields.model
             chatTimeLimit = fields.timeLimit
         }
@@ -254,7 +269,7 @@ public final class CleanupPageModel {
     public func appear() {
         refreshSize()
         side = sideInUse ?? .thisMac
-        key.refresh()
+        key.refresh(for: chatAddress)
     }
 
     public func refreshSize() {

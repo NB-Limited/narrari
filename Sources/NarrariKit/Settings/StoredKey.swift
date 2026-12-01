@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-// A service key as a settings field shows it: set or not set, replaced or removed, never read back.
+// A service key as a settings field shows it: set for the address in the form or not, replaced or removed, never shown.
 @MainActor
 @Observable
 public final class StoredKey {
@@ -19,10 +19,11 @@ public final class StoredKey {
         self.keychain = keychain
     }
 
-    public func refresh() {
+    public func refresh(for address: String) {
         do {
-            isSet = try keychain.contains(account)
-            error = nil
+            let origin = try ServiceKey.origin(account, in: keychain)
+            isSet = origin != nil && origin == ServiceAddress.origin(of: address)
+            error = origin == nil || isSet ? nil : "The saved key belongs to another address. Add the key for this one."
         } catch {
             Log.failure("key-check", error: error)
             self.error = "The Keychain could not be read, so it is unknown whether a key is set. Try again."
@@ -41,17 +42,22 @@ public final class StoredKey {
         isReplacing = false
     }
 
-    public func save() {
+    // Saved for the address in the form, and only once that address can be used.
+    public func save(for address: String) {
         let key = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
             error = "Paste the key, or press Cancel to keep the one you have."
             return
         }
+        guard let service = try? ServiceAddress(address) else {
+            error = "Enter a correct address first, so the key is saved for it."
+            return
+        }
         do {
-            try keychain.write(key, for: account)
+            try ServiceKey(for: service, key: key).save(as: account, in: keychain)
             Log.event("key-saved")
             cancel()
-            refresh()
+            refresh(for: address)
         } catch {
             Log.failure("key-save", error: error)
             self.error = "The key could not be saved in the Keychain. Try again."
@@ -63,7 +69,7 @@ public final class StoredKey {
             try keychain.delete(account)
             Log.event("key-removed")
             error = nil
-            refresh()
+            isSet = false
         } catch {
             Log.failure("key-remove", error: error)
             self.error = "The key could not be removed from the Keychain. Try again."

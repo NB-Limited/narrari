@@ -84,8 +84,10 @@ struct SpeechPageModelTests {
 
     @Test func cancel_puts_the_service_fields_back() {
         let (page, _) = page()
+        page.beginServiceSetup()
         page.remoteAddress = "https://transcribe.example.com/v1"
         page.remoteModel = "large-v3"
+        page.finishServiceSetup()
         page.beginServiceSetup()
 
         page.remoteAddress = "https://other.example.com/v1"
@@ -94,7 +96,7 @@ struct SpeechPageModelTests {
 
         #expect(settings.store.value(SpeechSettings.remoteAddress) == "https://transcribe.example.com/v1")
         #expect(settings.store.value(SpeechSettings.remoteModel) == "large-v3")
-        #expect(page.serviceRow.status == .notSetUp)
+        #expect(page.serviceRow.status == .ready)
     }
 
     @Test func done_sets_the_service_up_only_once_it_can_be_used() {

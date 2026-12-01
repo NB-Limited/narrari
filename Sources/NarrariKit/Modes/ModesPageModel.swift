@@ -24,23 +24,28 @@ public final class ModesPageModel {
     @ObservationIgnored private let store: ModeStore
     @ObservationIgnored private let promptStore: PromptStore
     @ObservationIgnored private let settings: SettingsMirror
+    @ObservationIgnored private let keychain: any KeyStoring
+    // The app's page allows the outside service for a mode the user sets to it; the command does not, so Narrari asks.
+    @ObservationIgnored private let allowsOutside: Bool
     @ObservationIgnored public let apps: AppDirectory
 
     public static let outsideReason = "Set it up on the Speech page first."
     public static let globalDefaultReason = "The default for every app can't be deleted."
 
     public init(
-        store: ModeStore, prompts: PromptStore, settings: SettingsMirror, apps: AppDirectory
+        store: ModeStore, prompts: PromptStore, settings: SettingsMirror, apps: AppDirectory, keychain: any KeyStoring, allowsOutside: Bool
     ) {
         self.store = store
         file = GuardedFile(url: store.file.url)
         self.apps = apps
         promptStore = prompts
         self.settings = settings
+        self.keychain = keychain
+        self.allowsOutside = allowsOutside
         SettingsChanges.follow([ModeStore.changeKey, PromptStore.changeKey], by: self) { $0.appear() }
     }
 
-    public var isOutsideReady: Bool { RemoteTranscriber.isSetUp(settings: settings.store) }
+    public var isOutsideReady: Bool { RemoteTranscriber.isSetUp(settings: settings.store, keychain: keychain) }
 
     public func appear() {
         storeError = nil
@@ -59,11 +64,17 @@ public final class ModesPageModel {
 
     public func summary(of mode: Mode) -> String {
         let cleanup = mode.isCleanupOn ? promptName(mode.promptID) : "Clean-up off"
-        let speech = switch mode.speech {
-        case .local: "speech on this Mac"
-        case .outside: isOutsideReady ? "outside speech service" : "outside service not set up, speech on this Mac"
+        let speech = switch (mode.speech, speech(of: mode)) {
+        case (.outside, .local): "outside service waiting for your OK, speech on this Mac"
+        case (_, .local): "speech on this Mac"
+        case (_, .outside): isOutsideReady ? "outside speech service" : "outside service not set up, speech on this Mac"
         }
         return "\(cleanup), \(speech)"
+    }
+
+    // The speech in use: a mode set to the outside service from outside Narrari sends nothing until the user allows it.
+    private func speech(of mode: Mode) -> Mode.Speech {
+        mode.speech == .outside && Approvals(keychain: keychain).sendsSpeech(from: mode.id) ? .outside : .local
     }
 
     public var globalDefaultID: String {
@@ -80,8 +91,10 @@ public final class ModesPageModel {
     public func startEditing(_ id: String) {
         guard !file.isUnreadable, let mode = book.mode(id: id) else { return }
         nameError = nil
+        // The page starts from the speech in use, so Save allows the outside service only when picked here; the command keeps the stored one.
         draft = ModeDraft(
-            id: mode.id, isNew: false, name: mode.name, promptID: mode.promptID, isCleanupOn: mode.isCleanupOn, speech: mode.speech
+            id: mode.id, isNew: false, name: mode.name, promptID: mode.promptID, isCleanupOn: mode.isCleanupOn,
+            speech: allowsOutside ? speech(of: mode) : mode.speech
         )
     }
 
@@ -102,6 +115,10 @@ public final class ModesPageModel {
         }
         guard nameError == nil else { return }
         let mode = Mode(id: draft.id, name: name, promptID: draft.promptID, isCleanupOn: draft.isCleanupOn, speech: draft.speech)
+        if allowsOutside, mode.speech == .outside, !Approvals(keychain: keychain).allowSpeech(from: mode.id) {
+            storeError = Approvals.saveFailure
+            return
+        }
         if edit({ draft.isNew ? try $0.add(mode) : try $0.update(mode) }) { self.draft = nil }
     }
 

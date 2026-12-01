@@ -26,7 +26,7 @@ struct OutsideServiceTests {
         let service = HTTPStub { _ in .redirect(to: URL(string: "https://\(elsewhere.host)/v1/audio/transcriptions")!) }
         let folder = TemporaryFolder()
         let remote = RemoteTranscriber(
-            .init(address: service.address, model: "whisper-1", key: "sk-test"),
+            .init(address: service.address, model: "whisper-1", key: ServiceKey(for: service.address, key: "sk-test")),
             dictionary: DictionaryStore(root: folder.url), session: service.session, clock: TestClock()
         )
 

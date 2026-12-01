@@ -22,7 +22,7 @@ public struct OutsideServiceRow: Sendable, Equatable {
     public init(status: Status, job: ModelJob, address: String, model: String, isEditing: Bool) {
         self.status = status
         name = job == .speech ? "Speech service" : "Chat service"
-        host = URLComponents(string: address.trimmingCharacters(in: .whitespaces))?.host ?? address
+        host = URL(string: address.trimmingCharacters(in: .whitespaces))?.host() ?? address
         self.model = model.trimmingCharacters(in: .whitespaces)
         sends = job == .speech ? "audio" : "text"
         isChoice = job == .cleanup

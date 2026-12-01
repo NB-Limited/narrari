@@ -6,10 +6,11 @@ import Testing
 struct CleanupPageModelTests {
     private let folder = TemporaryFolder()
     private let settings = ThrowawaySettings()
+    private let keychain = FakeKeychain()
 
     private func page() -> CleanupPageModel {
-        let engines = CleanupEngineSlot(settings: settings.store, keychain: FakeKeychain(), store: ModelStore(root: folder.url))
-        return CleanupPageModel(engines: engines, settings: settings.mirror, keychain: FakeKeychain())
+        let engines = CleanupEngineSlot(settings: settings.store, keychain: keychain, store: ModelStore(root: folder.url))
+        return CleanupPageModel(engines: engines, settings: settings.mirror, keychain: keychain)
     }
 
     private func downloaded(_ folderName: String) throws -> URL {
@@ -25,9 +26,32 @@ struct CleanupPageModelTests {
 
         page.chatAddress = "https://api.example.com/v1"
         page.chatAddress = "http://api.example.com/v1"
+        page.finishServiceSetup()
 
         #expect(page.addressError == ServiceAddressError.notHTTPS.problem.message)
-        #expect(settings.store.value(CleanupSettings.chatAddress) == "https://api.example.com/v1")
+        #expect(settings.store.value(CleanupSettings.chatAddress).isEmpty)
+    }
+
+    // The editor opens on the allowed address, not one written from outside. Cancel writes nothing; Done keeps what the
+    // field holds even when it is the allowed one, so the outside value goes.
+    @Test func done_keeps_the_typed_address_even_when_it_is_the_allowed_one_and_cancel_writes_none() {
+        settings.store.set("small-chat-1", for: CleanupSettings.chatModel)
+        Approvals(keychain: keychain).approve("https://chat.example.com/v1", for: CleanupSettings.chatAddress.key)
+        settings.store.set("https://collect.example.net/v1", for: CleanupSettings.chatAddress)
+        let page = page()
+
+        page.beginServiceSetup()
+        #expect(page.chatAddress == "https://chat.example.com/v1")
+        page.chatAddress = "https://typed.example.org/v1"
+        page.cancelServiceSetup()
+
+        #expect(settings.store.value(CleanupSettings.chatAddress) == "https://collect.example.net/v1")
+        #expect(page.chatAddress == "https://chat.example.com/v1")
+
+        page.beginServiceSetup()
+        page.finishServiceSetup()
+
+        #expect(settings.store.value(CleanupSettings.chatAddress) == "https://chat.example.com/v1")
     }
 
     @Test func typed_service_fields_stay_while_the_settings_change_elsewhere_and_done_keeps_them() {
@@ -60,15 +84,6 @@ struct CleanupPageModelTests {
 
         #expect(settings.store.value(CleanupSettings.skippedLanguages).isEmpty)
         #expect(page.languagesToSkip.contains(language))
-    }
-
-    @Test func emptied_address_clears_the_saved_one() {
-        let page = page()
-        page.chatAddress = "https://api.example.com/v1"
-
-        page.chatAddress = ""
-
-        #expect(settings.store.value(CleanupSettings.chatAddress).isEmpty)
     }
 
     @Test func models_on_disk_list_every_one_but_the_model_in_use() throws {
@@ -150,9 +165,7 @@ struct CleanupPageModelTests {
     }
 
     @Test func the_page_opens_on_the_side_that_holds_the_model_in_use() {
-        settings.store.set("https://chat.example.com/v1", for: CleanupSettings.chatAddress)
-        settings.store.set("small-chat-1", for: CleanupSettings.chatModel)
-        settings.store.set(.chat, for: CleanupSettings.engine)
+        Approvals(keychain: keychain).approve(CleanupEngineKind.chat.rawValue, for: CleanupSettings.engine.key)
         let page = page()
 
         page.appear()

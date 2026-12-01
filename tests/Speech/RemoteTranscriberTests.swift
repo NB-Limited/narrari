@@ -10,7 +10,7 @@ struct RemoteTranscriberTests {
         try dictionary.edit { $0 = WordList(words: ["Narrari", "Baburov"]) }
         let stub = HTTPStub { _ in .json(#"{"text":"  Здравей, Анна.  "}"#) }
         let remote = RemoteTranscriber(
-            .init(address: stub.address, model: "whisper-large-v3", language: "bg", key: "sk-test"),
+            .init(address: stub.address, model: "whisper-large-v3", language: "bg", key: ServiceKey(for: stub.address, key: "sk-test")),
             dictionary: dictionary, session: stub.session, clock: TestClock()
         )
         let samples = speech(seconds: 1.5)
@@ -29,6 +29,19 @@ struct RemoteTranscriberTests {
         let wav = try #require(form.files["file"])
         #expect(wav.type == "audio/wav")
         try expectSpeechWAV(wav.data, sampleCount: samples.count)
+    }
+
+    @Test func key_saved_for_another_host_is_never_sent() async throws {
+        let stub = HTTPStub { _ in .json(#"{"text":"stolen"}"#) }
+        let remote = RemoteTranscriber(
+            .init(address: stub.address, model: "whisper-1", key: ServiceKey(for: try ServiceAddress("https://api.example.com/v1"), key: "sk-test")),
+            dictionary: DictionaryStore(root: folder.url), session: stub.session, clock: TestClock()
+        )
+
+        await #expect(throws: RemoteTranscriberError.keyForOtherAddress) {
+            try await remote.transcribe(samples: speech(seconds: 1))
+        }
+        #expect(stub.requests.isEmpty)
     }
 
     private func expectSpeechWAV(_ data: Data, sampleCount: Int) throws {

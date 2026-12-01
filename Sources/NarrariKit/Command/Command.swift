@@ -44,11 +44,12 @@ public enum Command: Sendable, Equatable {
         let voices: VoiceMemory
         // Tells a running Narrari which setting or file changed, so it shows and uses it at once.
         let announce: @Sendable (String) -> Void
+        let keychain: any KeyStoring
 
         public init(
             settings: SettingsStore, models: ModelStore, history: HistoryStore, meetings: MeetingStore, apps: AppDirectory, dataFolder: URL,
             dictionary: DictionaryStore, prompts: PromptStore, modes: ModeStore, templates: SummaryTemplateFolder, voices: VoiceMemory,
-            announce: @escaping @Sendable (String) -> Void
+            announce: @escaping @Sendable (String) -> Void, keychain: any KeyStoring
         ) {
             self.settings = settings
             self.models = models
@@ -62,6 +63,7 @@ public enum Command: Sendable, Equatable {
             self.templates = templates
             self.voices = voices
             self.announce = announce
+            self.keychain = keychain
         }
     }
 
@@ -70,9 +72,11 @@ public enum Command: Sendable, Equatable {
 
           logs [--last <time>]                       Narrari's log lines, oldest first. Time such as 30m, 1h or 2d; 1h if left out.
           doctor                                     What someone helping you needs to know. Exits 1 when a line is marked !.
-          settings                                   Every setting with its value and default; * marks the ones changed.
+          settings                                   Every setting with its value and default; * marks the ones changed,
+                                                     ? the ones waiting for your OK in Narrari.
           settings get <key>                         One setting's value.
-          settings set <key> <value>                 Change a setting. Narrari, if open, uses it at once.
+          settings set <key> <value>                 Change a setting. Narrari, if open, uses it at once, or first asks for
+                                                     your OK when it sends words out or deletes them sooner.
           settings reset <key>                       Put a setting back to its default.
           shortcuts [--json]                         Every shortcut. set <action> <keys> as ctrl+opt+m or ⌃⌥M, or right-cmd for
                                                      dictation; clear <action> removes one.
@@ -95,6 +99,7 @@ public enum Command: Sendable, Equatable {
           mcp                                        Lets an AI tool list, search and read meetings and dictations, read-only.
 
         A change goes through the same checks as in Settings, and Narrari, if open, shows and uses it at once.
+        A new outside address, or a shorter keeping time, is used only after your OK in Narrari.
         A <file> of - reads stdin.
 
         """
@@ -199,10 +204,10 @@ public enum Command: Sendable, Equatable {
         case .mistake(let problem): Reply(output: "", errors: "\(problem)\n\n\(Self.usage)", status: 2)
         case .logs(let last): AppLog.show(last: last)
         case .doctor: await DoctorReport(facts: DoctorFacts.collect(in: context)).reply
-        case .listSettings: .ok(SettingsCommand.list(context.settings))
-        case .getSetting(let key): SettingsCommand.get(key, in: context.settings)
-        case .setSetting(let key, let value): SettingsCommand.set(key, to: value, in: context)
-        case .resetSetting(let key): SettingsCommand.reset(key, in: context)
+        case .listSettings: .ok(SettingsCommand.list(context.settings, keychain: context.keychain))
+        case .getSetting(let key): SettingsCommand.get(key, in: context.settings, keychain: context.keychain)
+        case .setSetting(let key, let value): await SettingsCommand.set(key, to: value, in: context)
+        case .resetSetting(let key): await SettingsCommand.reset(key, in: context)
         case .list(let kind, let since, let asJSON):
             await Self.reading(kind) { .ok(try await kind.command.list(since: since, limit: nil, asJSON: asJSON, in: context)) }
         case .show(let kind, let id, let part):
@@ -215,7 +220,7 @@ public enum Command: Sendable, Equatable {
         case .shortcuts(let command): command.run(in: context)
         case .dictionary(let command): command.run(in: context)
         case .prompts(let command): command.run(in: context)
-        case .modes(let command): command.run(in: context)
+        case .modes(let command): await command.run(in: context)
         case .templates(let command): command.run(in: context)
         case .people(let command): await command.run(in: context)
         case .mcp: await Self.serve(context)

@@ -60,7 +60,7 @@ bash scripts/install.sh   # the same, then install to /Applications and open
 ```sh
 narrari logs --last 2h > narrari.log   # the app's log lines, oldest first; never dictated text
 narrari doctor                          # what someone helping you needs; ! marks a problem
-narrari settings                        # every setting, its value and default; * marks the changed ones
+narrari settings                        # every setting, its value and default; * marks the changed ones, ? those waiting for your OK
 narrari settings set pill.look clear    # also get <key> and reset <key>
 narrari shortcuts set meeting right-cmd+m  # or ctrl+opt+m, or ⌃⌥M; shortcuts alone lists them, clear <action> removes one
 narrari dictionary add Kubernetes          # also remove, replace <phrase> <text>, unreplace, mark, unmark, list
@@ -101,7 +101,8 @@ Other tools take the command `~/.local/bin/narrari` with the argument `mcp`. Wha
 
 - Everything stays in `~/Library/Application Support/Narrari`: history and audio in `History`, meetings in `Meetings`, models in `Models`, summary templates in `Templates`, the people known by voice in `people.json`, prompts, dictionary and modes as JSON files.
 - History and audio are deleted after 7 days by default; change it in Settings, History. A meeting's audio has its own setting there, also 7 days by default, and a pinned meeting keeps it; its transcript, summary and notes stay until you delete the meeting.
-- Service keys are kept in the Keychain, never in files.
+- Service keys are kept in the Keychain, never in files. A key is sent only to the address it was saved for.
+- A change from the `narrari` command or another app that sends words to a new address, turns an outside service on for clean-up, speech, a mode or meeting summaries, or keeps them a shorter time is used only after you allow it in Narrari; a default you never changed counts as allowed. After one Don't Allow, later changes to that setting go back unasked until Narrari restarts.
 - Outside services are off. Text or audio leaves the Mac only if you enter an outside speech or clean-up service yourself. Its address must be https, or http on this Mac. A meeting's summary uses that service only when you choose it as the summary model in Settings, Summaries.
 
 ## Models and credits

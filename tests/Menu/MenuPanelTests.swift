@@ -52,7 +52,7 @@ private final class Rig {
         let modelStore = ModelStore(root: folder.url.appending(path: "Models"))
         meetingLibrary = MeetingLibrary(
             store: meetingStore, processor: StartedProcessor(), models: MeetingModels(store: modelStore, fetch: FakeModelFetch(store: modelStore).fetch),
-            progress: MeetingTranscript.Progress(), settings: settings.store, recording: { nil }
+            progress: MeetingTranscript.Progress(), settings: settings.store, approvals: Approvals(keychain: FakeKeychain()), recording: { nil }
         )
         fileJob = FileJob(library: library, retranscription: retranscription) { true }
         let permissions = Permissions.fixed(settings: settings.store, access: access, clock: clock)

@@ -18,29 +18,37 @@ public enum ServiceAddressError: ProblemError, Equatable {
 
 public struct ServiceAddress: Sendable, Equatable {
     private static let thisMac: Set<String> = ["localhost", "127.0.0.1", "::1"]
-    private static let schemes: Set<String> = ["http", "https"]
+    private static let ports = ["http": 80, "https": 443]
 
     public let url: URL
+    // As it is sent, so a lookalike name shows in its xn-- form, with the port when one is given and the path, which can name another account.
+    let shown: String
+    // Scheme, host and port: what a key belongs to.
+    let origin: String
+    // The origin with the path and query: what an approval belongs to.
+    let full: String
 
     public init(_ text: String) throws(ServiceAddressError) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw .empty }
         guard
             let components = URLComponents(string: trimmed),
-            let scheme = components.scheme?.lowercased(), Self.schemes.contains(scheme),
-            let host = components.host?.lowercased(), !host.isEmpty,
-            let url = components.url
+            let scheme = components.scheme?.lowercased(), let defaultPort = Self.ports[scheme],
+            let url = components.url,
+            let name = url.host()?.lowercased(), !name.isEmpty
         else { throw .malformed }
         // A key belongs in the Keychain, never inside an address that is stored in settings.
         guard components.user == nil, components.password == nil else { throw .containsCredentials }
-        let isThisMac = Self.thisMac.contains(host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")))
-        guard scheme == "https" || isThisMac else { throw .notHTTPS }
+        guard scheme == "https" || Self.thisMac.contains(name) else { throw .notHTTPS }
         self.url = url
+        let place = components.percentEncodedPath + (components.percentEncodedQuery.map { "?\($0)" } ?? "")
+        shown = (components.port.map { "\(name):\($0)" } ?? name) + place
+        origin = "\(scheme)://\(name):\(components.port ?? defaultPort)"
+        full = origin + place
     }
 
-    // An address goes into settings only once it can be used; an empty field clears it.
-    public static func isStorable(_ text: String) -> Bool {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || problem(with: text) == nil
+    static func origin(of text: String) -> String? {
+        (try? ServiceAddress(text))?.origin
     }
 
     // The message a settings field shows for this text, or nil when the address can be used.
@@ -66,6 +74,15 @@ public enum OutsideService {
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         return URLSession(configuration: configuration)
+    }
+
+    // The key goes only to the scheme, host and port it was saved for. Nil when it belongs to another, so the request is never made.
+    static func authorized(_ request: URLRequest, to address: ServiceAddress, with key: ServiceKey?) -> URLRequest? {
+        guard let key, !key.key.isEmpty else { return request }
+        guard key.origin == address.origin else { return nil }
+        var request = request
+        request.setValue("Bearer \(key.key)", forHTTPHeaderField: "Authorization")
+        return request
     }
 
     static func send(_ request: URLRequest, with session: URLSession) async throws -> (data: Data, status: Int) {
