@@ -282,6 +282,38 @@ struct MenuPanelTests {
         #expect(rig.panel.attention == nil)
     }
 
+    // A day of calls ending while the panel was closed must not stretch it down the screen.
+    @Test func more_than_3_notes_show_the_first_3_and_one_row_for_the_rest_that_opens_the_meetings() async throws {
+        let rig = Rig()
+        let failed = Meeting.Step(.failed, problem: "meeting.summary-failed")
+        for title in ["One", "Two", "Three"] { _ = try await rig.meeting(title, summary: failed) }
+
+        rig.panel.open()
+        let three = (notes: rig.panel.notes.count, more: rig.panel.moreNotes == nil, items: rig.panel.items.contains(.moreNotes))
+        rig.panel.close()
+        for title in ["Four", "Five"] { _ = try await rig.meeting(title, summary: failed) }
+        rig.panel.open()
+
+        #expect(three.notes == 3 && three.more && !three.items)
+        #expect(rig.panel.notes.count == 3)
+        #expect(rig.panel.moreNotes?.count == 2 && rig.panel.moreNotes?.target == .meetings)
+        #expect(Array(rig.panel.items.prefix(4)) == rig.panel.notes.map { .note($0.target) } + [.moreNotes])
+        #expect(rig.panel.activate(.moreNotes) == .close(then: .open(.meetings)))
+    }
+
+    @Test func with_no_meeting_among_the_rest_the_more_row_opens_the_dictations() async throws {
+        let rig = Rig()
+        for title in ["One", "Two", "Three"] { _ = try await rig.meeting(title, summary: Meeting.Step(.failed, problem: "meeting.summary-failed")) }
+        rig.fileJob.offer([rig.folder.url.appending(path: "interview.m4a")])
+        await until { !rig.fileJob.isWorking }
+
+        rig.panel.open()
+
+        #expect(rig.panel.notes.count == 3 && rig.panel.notes.allSatisfy { if case .meeting = $0.target { true } else { false } })
+        #expect(rig.panel.moreNotes?.count == 1 && rig.panel.moreNotes?.target == .dictations)
+        #expect(rig.panel.activate(.moreNotes) == .close(then: .open(.dictations)))
+    }
+
     @Test func a_summary_that_lands_while_closed_shows_once_and_opening_again_clears_it() async throws {
         let rig = Rig()
         let meeting = try await rig.meeting("Planning", summary: Meeting.Step(.running, since: Rig.noon))

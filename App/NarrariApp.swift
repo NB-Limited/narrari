@@ -212,6 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             library.selection = id
             showMain(.history)
         case .open(.dictations): showMain(.history)
+        case .open(.meetings): showMain(.meetings)
         }
     }
 

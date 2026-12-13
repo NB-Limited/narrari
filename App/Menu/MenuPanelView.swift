@@ -18,6 +18,9 @@ struct MenuPanelView: View {
             if !model.notes.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(model.notes) { MenuNoteRow(note: $0, context: context) }
+                    if let more = model.moreNotes {
+                        MenuRow(item: .moreNotes, title: "\(more.count) more", context: context)
+                    }
                 }
                 .padding(MenuPanelMetrics.fixRowPadding)
             }

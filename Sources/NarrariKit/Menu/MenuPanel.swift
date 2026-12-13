@@ -4,6 +4,7 @@ import Observation
 public enum MenuPanelItem: Hashable, Sendable {
     case fix
     case note(MenuNote.Target)
+    case moreNotes
     case lastDictation
     case mode
     case modeOption(String)
@@ -116,8 +117,21 @@ public final class MenuPanel {
         )
     }
 
+    // The panel stays short however much ended while it was closed: the first notes, then one row for the rest.
+    static let noteRows = 3
+
+    public var notes: [MenuNote] { Array(allNotes.prefix(Self.noteRows)) }
+
+    // The row under the notes for those left out: how many, and the list it opens, the meetings when one is among them.
+    public var moreNotes: (count: Int, target: MenuNote.Target)? {
+        let rest = allNotes.dropFirst(Self.noteRows)
+        guard !rest.isEmpty else { return nil }
+        let hasMeeting = rest.contains { if case .meeting = $0.target { true } else { false } }
+        return (rest.count, hasMeeting ? .meetings : .dictations)
+    }
+
     // A failed meeting first, while it stays failed; then work that ended since the panel was last opened.
-    public var notes: [MenuNote] {
+    private var allNotes: [MenuNote] {
         let failed = failedMeetings
         return failed + news.filter { note in !failed.contains { $0.target == note.target } }
     }
@@ -182,6 +196,7 @@ public final class MenuPanel {
         var items: [MenuPanelItem] = []
         if status.fixTitle != nil { items.append(.fix) }
         items += notes.map { .note($0.target) }
+        if moreNotes != nil { items.append(.moreNotes) }
         if lastDictation != nil { items.append(.lastDictation) }
         if hasModeChoice {
             items.append(.mode)
@@ -246,6 +261,7 @@ public final class MenuPanel {
             guard case .problem(_, let fix) = status else { return .stayOpen }
             return .close(then: fix)
         case .note(let target): return .close(then: .open(target))
+        case .moreNotes: return moreNotes.map { .close(then: .open($0.target)) } ?? .stayOpen
         case .lastDictation: return copyLastDictation()
         case .mode:
             isModeListOpen.toggle()

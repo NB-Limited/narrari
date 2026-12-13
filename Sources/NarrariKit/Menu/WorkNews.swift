@@ -6,6 +6,7 @@ public struct MenuNote: Identifiable, Sendable, Equatable {
         case meeting(UUID)
         case dictation(UUID)
         case dictations
+        case meetings
     }
 
     public let target: Target
