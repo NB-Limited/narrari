@@ -103,6 +103,7 @@ public actor MeetingProcessing {
     private let models: (any MeetingModelSupply)?
     private var underWay: Set<UUID> = []
     private var again: Set<UUID> = []
+    private var retried: Set<UUID> = []
 
     // Without speakers or summary those steps stay waiting; without models a step that needs one waits until retried.
     public init(
@@ -159,7 +160,10 @@ public actor MeetingProcessing {
             again.insert(id)
             return
         }
-        defer { underWay.remove(id) }
+        defer {
+            underWay.remove(id)
+            retried.remove(id)
+        }
         repeat {
             again.remove(id)
             await runSteps(id)
@@ -182,10 +186,30 @@ public actor MeetingProcessing {
                 }
                 try await mark(step, of: id, await run(worker, step, of: id))
                 if Task.isCancelled { return }
+                if step == .transcript, try await discardIfEmptyCall(id) { return }
             }
         } catch {
             Log.failure("meeting-processing-store", error: error)
         }
+    }
+
+    // A call shorter than this that heard no words was an app taking the microphone, such as a voice message, not a call.
+    static let shortestKeptCall: Duration = .seconds(15)
+
+    // One the user touched (pinned, titled, notes typed, run again) is kept; the meeting is read last so a pin made meanwhile counts.
+    private func discardIfEmptyCall(_ id: UUID) async throws -> Bool {
+        let isBlank = { (text: String) in text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard !retried.contains(id), try await store.transcript(of: id).allSatisfy({ isBlank($0.text) }),
+              isBlank(try await store.text(.notes, of: id))
+        else { return false }
+        let meeting = try await store.meeting(id)
+        guard meeting.source == .call, !meeting.pinned, meeting.title.isEmpty, meeting.steps.transcript.status == .done,
+              .milliseconds(meeting.durationMs) < Self.shortestKeptCall
+        else { return false }
+        try await store.delete(id)
+        again.remove(id)
+        Log.event("meeting-empty-call-discarded")
+        return true
     }
 
     // Runs the step again with every step that takes its result; while the meeting is processed, after the steps under way.
@@ -197,6 +221,7 @@ public actor MeetingProcessing {
             Log.failure("meeting-retry-store", error: error)
             return
         }
+        retried.insert(id)
         await process(id)
     }
 

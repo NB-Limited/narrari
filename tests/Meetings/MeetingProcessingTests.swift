@@ -115,6 +115,95 @@ struct MeetingProcessingTests {
         #expect(try await steps(id).speakers == Meeting.Step(.done))
     }
 
+    // An app taking the microphone for a voice message looks like a short call that heard nothing; it goes to the Trash.
+    @Test func a_call_under_15_seconds_that_heard_no_words_goes_to_the_trash_after_its_transcript() async throws {
+        let (store, trashed) = trashingStore()
+        let id = try await call(in: store, seconds: 14.9, words: " ")
+        let processing = MeetingProcessing(
+            store: store, echo: FakeStep("echo", runs: runs), transcript: FakeStep("transcript", runs: runs),
+            speakers: FakeStep("speakers", runs: runs), summary: FakeStep("summary", runs: runs)
+        )
+
+        await processing.process(id)
+
+        #expect(names == ["echo", "transcript"])
+        #expect(trashed.all.count == 1)
+        #expect(try await store.meetings().meetings.isEmpty)
+    }
+
+    @Test(arguments: [
+        (source: Meeting.Source.call, seconds: 15.0, words: "", pinned: false),
+        (source: .call, seconds: 3, words: "Hi.", pinned: false),
+        (source: .call, seconds: 3, words: "", pinned: true),
+        (source: .manual, seconds: 3, words: "", pinned: false)
+    ])
+    func a_call_of_15_seconds_one_with_words_a_pinned_one_and_a_meeting_started_by_hand_are_kept(
+        source: Meeting.Source, seconds: Double, words: String, pinned: Bool
+    ) async throws {
+        try await expectKept { store in try await call(in: store, seconds: seconds, words: words, source: source, pinned: pinned) }
+    }
+
+    @Test func a_short_empty_call_with_notes_typed_or_a_title_is_kept() async throws {
+        try await expectKept { store in
+            let id = try await call(in: store, seconds: 3, words: "")
+            try await store.write("Ask about the invoice", to: .notes, of: id)
+            return id
+        }
+        try await expectKept { store in
+            let id = try await call(in: store, seconds: 3, words: "")
+            try await store.update(id) { $0.title = "Standup" }
+            return id
+        }
+    }
+
+    // Transcribe again on a meeting the user has open must not take it from under them.
+    @Test func a_short_empty_call_transcribed_again_by_hand_is_kept() async throws {
+        let (store, trashed) = trashingStore()
+        let id = try await call(in: store, seconds: 3, words: "")
+        try await store.update(id) { $0.steps.echo = Meeting.Step(.done) }
+        let processing = MeetingProcessing(store: store, echo: FakeStep("echo", runs: runs), transcript: FakeStep("transcript", runs: runs))
+
+        await processing.retry(.transcript, of: id)
+        let afterRetry = trashed.all
+        await processing.process(id)
+
+        #expect(afterRetry.isEmpty && trashed.all.isEmpty)
+        #expect(try await store.meeting(id).steps.transcript == Meeting.Step(.done))
+    }
+
+    private func expectKept(_ make: (MeetingStore) async throws -> UUID) async throws {
+        let (store, trashed) = trashingStore()
+        let id = try await make(store)
+        let processing = MeetingProcessing(store: store, echo: FakeStep("echo", runs: runs), transcript: FakeStep("transcript", runs: runs))
+
+        await processing.process(id)
+
+        #expect(trashed.all.isEmpty)
+        #expect(try await store.meeting(id).steps.transcript == Meeting.Step(.done))
+    }
+
+    private func trashingStore() -> (MeetingStore, Notes<String>) {
+        let trashed = Notes<String>()
+        let store = MeetingStore(root: folder.url) { url in
+            trashed.add(url.lastPathComponent)
+            try FileManager.default.removeItem(at: url)
+        }
+        return (store, trashed)
+    }
+
+    private func call(
+        in store: MeetingStore, seconds: Double, words: String, source: Meeting.Source = .call, pinned: Bool = false
+    ) async throws -> UUID {
+        var meeting = Meeting(title: "", startedAt: .now, app: "net.whatsapp.WhatsApp", source: source, template: "general", state: .ready)
+        meeting.durationMs = Int(seconds * 1000)
+        meeting.pinned = pinned
+        try await store.create(meeting, appName: "WhatsApp")
+        if !words.isEmpty {
+            try await store.write([TranscriptSegment(start: 0, end: 1, speaker: "S1", text: words, track: .mic)], of: meeting.id)
+        }
+        return meeting.id
+    }
+
     // The held step proves the launch does not wait: resume returns while it is still under way.
     @Test(.timeLimit(.minutes(1)))
     func at_launch_a_step_cut_off_mid_run_and_a_cut_off_recording_carry_on_after_resume_returns() async throws {

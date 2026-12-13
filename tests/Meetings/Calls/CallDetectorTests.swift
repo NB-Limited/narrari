@@ -65,11 +65,13 @@ struct CallDetectorTests {
         await until { heard.events == [.started(app: "com.microsoft.teams2")] }
     }
 
-    // Siri's listener takes the microphone for seconds while a video plays; that is no call.
-    @Test func macOS_listening_for_siri_or_dictation_raises_no_call() async {
+    // Siri's listener takes the microphone for seconds while a video plays, and the Sound settings while they show the input level;
+    // neither is a call.
+    @Test(arguments: ["com.apple.CoreSpeech", "com.apple.Sound-Settings.extension"])
+    func macOS_listening_for_siri_dictation_or_the_input_level_raises_no_call(listener: String) async {
         let (detector, listening) = await detector()
 
-        await processes.set([FakeProcesses.app("com.apple.CoreSpeech", input: true, output: false)])
+        await processes.set([FakeProcesses.app(listener, input: true, output: false)])
         clock.advance(by: .seconds(10))
         await processes.set([zoom(input: true, output: true)])
         await held()

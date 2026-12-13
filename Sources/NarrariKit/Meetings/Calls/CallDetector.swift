@@ -13,10 +13,11 @@ public actor CallDetector {
 
     private static let hold: Duration = .seconds(3)
     private static let recheck: Duration = .seconds(2)
-    // macOS's own listeners for Siri, dictation and sound recognition take a microphone for seconds with no call behind it.
+    // macOS's own listeners for Siri, dictation and sound recognition, and the Sound settings' input level,
+    // take a microphone for seconds with no call behind it.
     private static let systemListeners: Set = [
         "com.apple.CoreSpeech", "com.apple.Siri", "com.apple.assistantd", "com.apple.accessibility.heard",
-        "com.apple.SpeechRecognitionCore.speechrecognitiond"
+        "com.apple.SpeechRecognitionCore.speechrecognitiond", "com.apple.Sound-Settings.extension"
     ]
 
     private let continuation: AsyncStream<CallEvent>.Continuation
