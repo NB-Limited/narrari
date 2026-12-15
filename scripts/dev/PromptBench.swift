@@ -41,7 +41,7 @@ struct PromptBenchRow: Encodable {
     let unspokenLines: Int
 }
 
-// Every prompt in a JSON list of prompts over every sample, through CleanupService as the app runs it, one JSON line each.
+// Every prompt in a JSON list of prompts over every sample, through Disfluencies and CleanupService as the app runs them, one JSON line each.
 // A prompt's id decides whether the built-in language and fit rules apply, so a candidate for a built-in reuses one's id.
 func promptBench(_ samplesPath: String, promptsPath: String, outputPath: String, model: String?) async throws {
     let samples = try JSONDecoder().decode([PromptBenchSample].self, from: Data(contentsOf: URL(filePath: samplesPath)))
@@ -58,13 +58,14 @@ func promptBench(_ samplesPath: String, promptsPath: String, outputPath: String,
         var times: [Double] = []
         var cleaned = 0
         for sample in samples {
+            let heard = Disfluencies.removed(from: sample.text)
             let start = ContinuousClock.now
-            let result = await service.clean(sample.text, with: prompt)
+            let result = await service.clean(heard, with: prompt)
             let elapsed = seconds(since: start)
             times.append(elapsed)
             if result.status == .cleaned { cleaned += 1 }
             let reply = await engine.last.text
-            let fit = ReplyFit(transcript: sample.text, reply: reply ?? result.text)
+            let fit = ReplyFit(transcript: heard, reply: reply ?? result.text)
             let row = PromptBenchRow(
                 prompt: prompt.name, sample: sample.id, status: result.status.rawValue, reason: result.reason?.rawValue,
                 seconds: elapsed, text: result.text, reply: reply, contentKept: fit.contentKept, added: fit.added,

@@ -60,6 +60,40 @@ struct TextPipelineTests {
         #expect(result.finalText.isEmpty)
     }
 
+    @Test func fillers_and_doubled_words_are_taken_out_before_the_model_sees_the_text() async throws {
+        let engine = FakeCleanupEngine { $0 }
+
+        let result = try await pipeline(engine).run("Um so so the the report is uh done", prompt: .message, cleanup: .on)
+
+        #expect(engine.calls.first?.transcript == "So the report is done")
+        #expect(result.rawText == "Um so so the the report is uh done")
+    }
+
+    @Test func only_fillers_leave_nothing_to_clean() async throws {
+        let engine = FakeCleanupEngine { _ in "never asked" }
+
+        let result = try await pipeline(engine).run("Um, uh.", prompt: .tidy, cleanup: .on)
+
+        #expect(engine.calls.isEmpty)
+        #expect(result.cleanup.reason == .nothingToClean)
+        #expect(result.finalText.isEmpty)
+    }
+
+    @Test func clean_up_that_did_not_run_pastes_the_words_as_heard() async throws {
+        let engine = FakeCleanupEngine { _ in "" }
+
+        let result = try await pipeline(engine).run("Um so so the report is done", prompt: .message, cleanup: .on)
+
+        #expect(result.cleanup.status == .skipped)
+        #expect(result.finalText == "Um so so the report is done")
+    }
+
+    @Test func cleanup_off_keeps_fillers_as_spoken() async throws {
+        let result = try await pipeline(FakeCleanupEngine { $0 }).run("um so so", prompt: .tidy, cleanup: .off(.switchedOff))
+
+        #expect(result.finalText == "um so so")
+    }
+
     @Test func spoken_marks_switched_off_change_nothing_and_switched_on_write_the_marks() async throws {
         let heard = "Hi team, new line, the build is green.\nAs an outside service may write it."
         func run(_ cleanup: CleanupSwitch) async throws -> (final: String, cleaned: [String]) {

@@ -62,10 +62,8 @@ public struct TextPipeline: Sendable {
             cleaned = CleanupResult(text: marked.text, model: "", status: .off, reason: .skippedLanguage)
         case .on where marked.text.allSatisfy(\.isWhitespace):
             cleaned = CleanupResult(text: marked.text, model: "", status: .skipped, reason: .nothingToClean)
-        case .on where prompt.capsReplyLength:
-            cleaned = await cleanInChunks(marked.text, with: prompt, spellings: list.words)
         case .on:
-            cleaned = await cleanup.clean(marked.text, with: prompt, spellings: list.words)
+            cleaned = await cleanWithoutDisfluencies(marked.text, with: prompt, spellings: list.words)
         }
 
         return Result(
@@ -75,6 +73,21 @@ public struct TextPipeline: Sendable {
             cleanup: cleaned,
             finalText: Replacements.apply(list.replacements, to: cleaned.text)
         )
+    }
+
+    // Clean-up that did not run pastes the words as heard, fillers and all, as stopping it with the hotkey does. A piece
+    // of a cleaned dictation kept as heard keeps the rules' pass.
+    private func cleanWithoutDisfluencies(_ text: String, with prompt: Prompt, spellings: [String]) async -> CleanupResult {
+        let heard = Disfluencies.removed(from: text)
+        let hasWords: (String) -> Bool = { $0.contains { $0.isLetter || $0.isNumber } }
+        if hasWords(text), !hasWords(heard) {
+            return CleanupResult(text: "", model: "", status: .skipped, reason: .nothingToClean)
+        }
+        let result = prompt.capsReplyLength
+            ? await cleanInChunks(heard, with: prompt, spellings: spellings)
+            : await cleanup.clean(heard, with: prompt, spellings: spellings)
+        guard result.status != .cleaned else { return result }
+        return CleanupResult(text: text, model: result.model, status: result.status, reason: result.reason)
     }
 
     // A transcribed file is kept as heard: no trigger words, no clean-up, only the dictionary's replacements.
