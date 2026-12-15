@@ -2,7 +2,7 @@
 
 ## Problem
 
-<!-- What is wrong, in a sentence or two. Link the issue. -->
+<!-- What is wrong, in a sentence or two. -->
 
 ## Change
 

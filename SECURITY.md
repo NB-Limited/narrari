@@ -1,6 +1,6 @@
 # Security
 
-Email hello@nb-limited.com with "Security" in the subject. Don't open a public issue.
+Email hello@nb-limited.com with "Security" in the subject. Don't post it in public.
 
 ## What counts
 

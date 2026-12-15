@@ -1,6 +1,6 @@
 # Contributing
 
-Narrari is open to read, build, fork and learn from. One person maintains it, so pull requests, issues and comments are open only to people NB Limited has invited.
+Narrari is open to read, build, fork and learn from. One person maintains it, so pull requests are open only to people NB Limited has invited.
 
 ## Report a bug or ask to be invited
 
@@ -10,8 +10,7 @@ Email hello@nb-limited.com. For a bug, say what you did, what you expected and w
 
 ## Invited contributors
 
-- An issue is a bug or an idea, one per issue; the forms ask for what is needed.
-- One problem per pull request, linked to its issue.
+- One problem per pull request.
 - Say how you checked it.
 - `bash scripts/ci.sh` passes.
 - Read `AGENTS.md` first; its rules apply to every change.

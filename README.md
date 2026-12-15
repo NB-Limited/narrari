@@ -124,7 +124,7 @@ Models download on first use, more than a gigabyte in total.
 
 ## Contributing
 
-Anyone may read, build, fork and learn from the code. Pull requests and issues are open to invited contributors only; see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
+Anyone may read, build, fork and learn from the code. Pull requests are open to invited contributors only; see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
 
 ## License
 
