@@ -99,10 +99,10 @@ struct CallDetectorTests {
         #expect(heard.events == (isStillPlaying ? [.started(app: "us.zoom.xos")] : [.started(app: "us.zoom.xos"), .ended]))
     }
 
-    // A browser call holds the microphone in a helper process; its notice and its folder must name the browser.
+    // A browser or Teams call holds the microphone in a helper process; its notice and its folder must name the app.
     @Test(arguments: [
         ("com.google.Chrome.helper", "com.google.Chrome"), ("com.microsoft.edgemac.helper.renderer", "com.microsoft.edgemac"),
-        ("com.apple.WebKit.GPU", "com.apple.Safari"), ("us.zoom.xos", "us.zoom.xos")
+        ("com.apple.WebKit.GPU", "com.apple.Safari"), ("com.microsoft.teams2.modulehost", "com.microsoft.teams2"), ("us.zoom.xos", "us.zoom.xos")
     ])
     func a_call_from_a_helper_process_is_reported_under_the_app_that_owns_it(helper: String, app: String) async {
         let (detector, listening) = await detector()

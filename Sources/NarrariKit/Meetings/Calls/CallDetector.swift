@@ -95,11 +95,13 @@ public actor CallDetector {
             .filter { isOther($0.pid, $0.bundleID) }
     }
 
-    // A browser or an Electron app holds the microphone in a helper process; the call belongs to the app that owns it.
-    // WebKit's helpers serve every WebKit app, and Safari is the one that takes calls.
+    // A browser or an Electron app holds the microphone in a helper process, and Teams in its module host; the call belongs
+    // to the app that owns it. WebKit's helpers serve every WebKit app, and Safari is the one that takes calls.
+    private static let helperParts: Set = ["helper", "modulehost"]
+
     static func owner(of bundleID: String) -> String {
         let parts = bundleID.split(separator: ".")
-        if let helper = parts.firstIndex(where: { $0.lowercased() == "helper" }), helper > 0 {
+        if let helper = parts.firstIndex(where: { helperParts.contains($0.lowercased()) }), helper > 0 {
             return parts[..<helper].joined(separator: ".")
         }
         return bundleID.hasPrefix("com.apple.WebKit.") ? "com.apple.Safari" : bundleID
