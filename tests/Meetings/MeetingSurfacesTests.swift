@@ -82,6 +82,75 @@ struct MeetingSurfacesTests {
         await session.stop()
     }
 
+    @Test func the_dot_shows_the_closed_chip_under_the_pointer_never_its_controls_and_opens_by_itself_for_the_countdown() async {
+        let surfaces = surfaces(.dot)
+        await session.handle(.started(app: MeetingRig.zoom))
+        await session.start()
+        #expect(surfaces.showsDot && surfaces.chip == .recording && surfaces.pill == nil && !surfaces.isChipOpen)
+
+        surfaces.pointer(isInside: true)
+        #expect(!surfaces.showsDot && !surfaces.isChipOpen)
+        session.pause()
+        #expect(surfaces.chip == .paused && !surfaces.showsDot && !surfaces.isChipOpen)
+        session.resume()
+        surfaces.pointer(isInside: false)
+        #expect(!surfaces.showsDot)
+        await clock.waitForSleepers(1)
+        clock.advance(by: .seconds(1))
+        await until { surfaces.showsDot }
+
+        await session.handle(.ended)
+        #expect(surfaces.chip == .callEnded(secondsLeft: 10) && surfaces.isChipOpen && !surfaces.showsDot)
+        await session.stop()
+        #expect(surfaces.chip == nil && !surfaces.showsDot && !surfaces.marksRecording)
+    }
+
+    @Test func the_dots_chip_opened_by_itself_takes_no_click_and_the_closed_chip_does() async {
+        let surfaces = surfaces(.dot)
+        await session.handle(.started(app: MeetingRig.zoom))
+        await session.start()
+        #expect(surfaces.chipTakesClicks)
+        surfaces.pointer(isInside: true)
+        #expect(surfaces.chipTakesClicks)
+
+        await session.handle(.ended)
+        #expect(surfaces.isChipOpen && !surfaces.chipTakesClicks)
+        surfaces.pointer(isInside: false)
+        surfaces.pointer(isInside: true)
+        #expect(!surfaces.chipTakesClicks)
+        await session.stop()
+    }
+
+    @Test func the_chip_opened_by_itself_takes_clicks_as_before() async {
+        let surfaces = surfaces(.chip)
+        await session.handle(.started(app: MeetingRig.zoom))
+        await session.start()
+        await session.handle(.ended)
+        #expect(surfaces.isChipOpen && surfaces.chipTakesClicks)
+        await session.stop()
+    }
+
+    @Test(arguments: [MeetingBar.chip, .dot])
+    func a_chip_stopped_under_the_pointer_comes_back_closed_at_the_next_meeting(bar: MeetingBar) async {
+        let surfaces = surfaces(bar)
+        await session.start()
+        surfaces.pointer(isInside: true)
+        await session.stop()
+        await until { surfaces.chip == nil }
+
+        await session.start()
+        await until { !surfaces.isChipOpen && surfaces.showsDot == (bar == .dot) }
+        await session.stop()
+    }
+
+    @Test(arguments: [MeetingBar.pill, .chip, .hidden])
+    func only_the_dot_style_shows_the_dot(bar: MeetingBar) async {
+        let surfaces = surfaces(bar)
+        await session.start()
+        #expect(!surfaces.showsDot)
+        await session.stop()
+    }
+
     @Test func a_dictation_during_a_meeting_takes_the_pill_and_the_meeting_comes_back_when_it_lands() async {
         let surfaces = surfaces()
         await session.start()
@@ -105,7 +174,7 @@ struct MeetingSurfacesTests {
         await session.stop()
     }
 
-    @Test(arguments: [MeetingBar.pill, .chip])
+    @Test(arguments: [MeetingBar.pill, .chip, .dot])
     func a_click_on_the_bar_opens_the_meeting_it_records_except_beside_a_dictation(bar: MeetingBar) async throws {
         let surfaces = surfaces(bar)
         let opened = Notes<UUID>()
@@ -138,7 +207,7 @@ struct MeetingSurfacesTests {
         #expect(surfaces.showsDictation && surfaces.marksRecording)
         switch bar {
         case .pill: #expect(surfaces.isFolded)
-        case .chip: #expect(surfaces.chip == .recording)
+        case .chip, .dot: #expect(surfaces.chip == .recording)
         case .hidden: #expect(surfaces.pill == nil && surfaces.chip == nil)
         }
         await finishDictation()
@@ -174,8 +243,10 @@ struct MeetingSurfacesTests {
         output.freeze(all: true)
         await record(8, replay, output, checkedBy: rig.recorderClock)
         let stopped = MeetingSurfaces.Bar.trouble(RecordingTrouble(track: .system, kind: .stopped))
-        #expect((bar == .chip ? surfaces.chip : surfaces.pill) == stopped)
-        #expect(bar == .chip ? surfaces.isChipOpen : surfaces.pillTakesClicks)
+        let inCorner = bar == .chip || bar == .dot
+        #expect((inCorner ? surfaces.chip : surfaces.pill) == stopped)
+        #expect(inCorner ? surfaces.isChipOpen : surfaces.pillTakesClicks)
+        #expect(surfaces.chipTakesClicks == (bar == .chip))
         #expect(stopped.announcement == "Other people's sound stopped recording")
 
         output.thaw()

@@ -13,7 +13,7 @@ public enum MeetingNotice: Sendable, Equatable {
     }
 }
 
-// What a meeting shows on screen: the call notice, and the meeting bar as the recorder pill or the corner chip. While the
+// What a meeting shows on screen: the call notice, and the meeting bar as the recorder pill, the corner chip or its dot. While the
 // screen is shared or recorded none of it is drawn, a dictation's pill included.
 @MainActor
 @Observable
@@ -80,6 +80,7 @@ public final class MeetingSurfaces {
             for await _ in changes { self?.style = settings.value(MeetingsSettings.bar) }
         }
         followNotices()
+        followChip()
     }
 
     public var isHidden: Bool { session.isScreenWatched }
@@ -103,12 +104,18 @@ public final class MeetingSurfaces {
     public var pill: Bar? {
         switch style {
         case .pill: bar
-        case .chip: nil
+        case .chip, .dot: nil
         case .hidden: bar.flatMap { $0.isProblem ? $0 : nil }
         }
     }
 
-    public var chip: Bar? { style == .chip ? bar : nil }
+    public var chip: Bar? { style == .chip || style == .dot ? bar : nil }
+
+    // Under the pointer the dot shows the closed chip, never the controls, whose Stop would sit under the click.
+    public var showsDot: Bool { style == .dot && chip != nil && !isChipOpen && !isPointerInside && !lingering.isOn }
+
+    // The dot's chip opens only by itself, with Stop where a resting pointer may be, so it is look-only.
+    public var chipTakesClicks: Bool { chip?.takesClicks == true && !(style == .dot && isChipOpen) }
 
     public var showsDictation: Bool { dictation.showsPill && !isHidden }
 
@@ -124,7 +131,7 @@ public final class MeetingSurfaces {
         switch chip {
         case nil: false
         case .callEnded, .notice, .trouble: true
-        case .recording, .paused: isPointerInside || lingering.isOn
+        case .recording, .paused: style != .dot && (isPointerInside || lingering.isOn)
         }
     }
 
@@ -137,7 +144,7 @@ public final class MeetingSurfaces {
     }
 
     public func pointer(isInside: Bool) {
-        guard isInside != isPointerInside else { return }
+        guard isInside != isPointerInside, !isInside || chip != nil else { return }
         isPointerInside = isInside
         if isInside { lingering.turnOff() } else { lingering.turnOn(for: Self.chipLinger) }
     }
@@ -152,6 +159,14 @@ public final class MeetingSurfaces {
 
     public nonisolated static func countdownText(secondsLeft: Int) -> String {
         "Call ended, stopping in \(secondsLeft) s"
+    }
+
+    // A chip taken away under the pointer is told no exit, so the next meeting's chip would open, or its dot not show.
+    private func followChip() {
+        let isShown = withObservationTracking { chip != nil } onChange: { [weak self] in
+            Task { @MainActor in self?.followChip() }
+        }
+        if !isShown, isPointerInside { isPointerInside = false }
     }
 
     // A start that failed, a stop for a full disk or one not saved, and live text stopping each show once, for as long as a dictation's notice.

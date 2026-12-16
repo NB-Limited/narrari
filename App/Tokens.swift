@@ -311,6 +311,9 @@ enum MeetingMetrics {
     static let chipSymbol: CGFloat = 13
     static let cornerBelowMenuBar: CGFloat = 8
     static let cornerFromEdge: CGFloat = 12
+    static let cornerDotTarget: CGFloat = 20
+    static let cornerDotRing: CGFloat = 1
+    static let cornerDotRingOpacity = 0.35
     static let noticeWidth: CGFloat = 340
     static let noticeRadius: CGFloat = 16
     static let noticePadding = EdgeInsets(top: 8, leading: 14, bottom: 10, trailing: 8)
